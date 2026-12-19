@@ -1,0 +1,13 @@
+#!/bin/bash
+# Assemble a self-contained Home Assistant add-on folder: build.sh <output-dir>
+# Copy the result to /addons/kela_helper on the Home Assistant server.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(dirname "$here")"
+out="${1:?usage: build.sh <output-dir>}"
+rm -rf "$out"
+mkdir -p "$out/app"
+cp "$here/config.yaml" "$here/Dockerfile" "$here/run.sh" "$out/"
+cp "$root/pyproject.toml" "$out/app/"
+cp -r "$root/kelahelper" "$root/playbooks" "$out/app/"
+find "$out" -name __pycache__ -type d -prune -exec rm -rf {} +

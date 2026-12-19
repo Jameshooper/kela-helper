@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block nav %}{% endblock %}
+{% block heading %}Enter PIN{% endblock %}
+{% block body %}
+{% if error %}<p class="warn">{{ error }}</p>{% endif %}
+<form method="post">
+  <label for="pin">PIN</label>
+  <input type="password" id="pin" name="pin" inputmode="numeric" autocomplete="current-password" autofocus>
+  <button type="submit">Open</button>
+</form>
+{% endblock %}

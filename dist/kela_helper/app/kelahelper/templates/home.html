@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block body %}
+<p>Prepare Kela applications here. You always submit them yourself in OmaKela.</p>
+<ul>
+  <li><a href="travel">Travel reimbursement and Kela taxi</a></li>
+  <li><a href="forms">Find and fill any Kela form</a></li>
+  <li><a href="scan">Read an older application</a></li>
+  <li><a href="mcp-token">Connect Claude</a></li>
+  <li><a href="profile">Your details</a></li>
+</ul>
+{% if due %}
+<h2>Coming up</h2>
+<ul>{% for r in due %}<li>{{ r.benefit_id }}: claim by {{ r.deadline.isoformat() }}</li>{% endfor %}</ul>
+{% endif %}
+{% endblock %}

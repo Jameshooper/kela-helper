@@ -1,0 +1,18 @@
+[project]
+name = "kelahelper"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["flask", "pypdf", "pyyaml", "pdfminer.six"]
+
+[project.optional-dependencies]
+test = ["pytest", "reportlab"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.setuptools]
+packages = ["kelahelper", "kelahelper.forms"]
+
+[tool.setuptools.package-data]
+kelahelper = ["templates/*.html", "static/*", "data/*.json"]

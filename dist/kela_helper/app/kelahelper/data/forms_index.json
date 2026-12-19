@@ -1,0 +1,548 @@
+[
+ {
+  "code": "AT1",
+  "title_fi": "Hakemus - Yleinen asumistuki",
+  "title_en": "Application - General housing allowance",
+  "has_en": true,
+  "fields": 257
+ },
+ {
+  "code": "AT13",
+  "title_fi": "Jatkohakemus - Yleinen asumistuki",
+  "title_en": "Application for continued payment - General housing allowance",
+  "has_en": true,
+  "fields": 19
+ },
+ {
+  "code": "AT5",
+  "title_fi": "Liite - Yleinen asumistuki - Yhteisöruokakunnan valtuutus",
+  "title_en": "Enclosure - General housing allowance - Power of attorney to represent a communal household",
+  "has_en": true,
+  "fields": 12
+ },
+ {
+  "code": "AT6",
+  "title_fi": "Ilmoitus - Yleinen asumistuki - Asumistuen lakkautus",
+  "title_en": "Notice - General housing allowance - Termination of housing allowance",
+  "has_en": true,
+  "fields": 24
+ },
+ {
+  "code": "HA1",
+  "title_fi": "Hallintokantelu",
+  "title_en": "Administrative complaint",
+  "has_en": true,
+  "fields": 19
+ },
+ {
+  "code": "KM1",
+  "title_fi": "Hakemus - Koulumatkatuki",
+  "title_en": "Application - School transport subsidy",
+  "has_en": true,
+  "fields": 61
+ },
+ {
+  "code": "KM4",
+  "title_fi": "Muutosilmoitus - Koulumatkatuki",
+  "title_en": "Notification of changes - School transport subsidy",
+  "has_en": true,
+  "fields": 74
+ },
+ {
+  "code": "KU5",
+  "title_fi": "Suostumus tutkimukseen osallistumisesta",
+  "title_en": "Consent to participate in study",
+  "has_en": true,
+  "fields": 6
+ },
+ {
+  "code": "KU7",
+  "title_fi": "Suostumus tietojen luovuttamiseen ja vastaanottamiseen kuntoutusasiassa",
+  "title_en": "Consent - Release and obtaining of data in rehabilitation case",
+  "has_en": true,
+  "fields": 11
+ },
+ {
+  "code": "KV2",
+  "title_fi": "Ilmoitus tilinumerosta / KV 2",
+  "title_en": null,
+  "has_en": false,
+  "fields": 12
+ },
+ {
+  "code": "KV3",
+  "title_fi": "Ilmoitus tilinumerosta / KV 3",
+  "title_en": null,
+  "has_en": false,
+  "fields": 12
+ },
+ {
+  "code": "KV5",
+  "title_fi": "Ilmoitus tilinumerosta / KV 5",
+  "title_en": null,
+  "has_en": false,
+  "fields": 12
+ },
+ {
+  "code": "OT1",
+  "title_fi": "Hakemus – Opintotuki - Ammatillinen koulutus, lukiokoulutus, kansanopisto- ja urheiluopistokoulutus, aikuisten perusopetus",
+  "title_en": "Application - Financial aid for students - Vocational education, upper secondary school education, education at a folk high school or sports institute, basic education for adults",
+  "has_en": true,
+  "fields": 101
+ },
+ {
+  "code": "OT10",
+  "title_fi": "Liite ulkomaalaisen opintotukihakemukseen",
+  "title_en": "Appendix to application for student financial aid filed by foreign resident",
+  "has_en": true,
+  "fields": 62
+ },
+ {
+  "code": "OT15",
+  "title_fi": "Muutosilmoitus – Opintotuki",
+  "title_en": "Notification of changes - Financial aid for students",
+  "has_en": true,
+  "fields": 107
+ },
+ {
+  "code": "OT16",
+  "title_fi": "Ilmoitus - Opintotuen peruminen, lakkauttaminen tai palauttaminen",
+  "title_en": "Notification Cancellation, withdrawal or repayment of student financial aid",
+  "has_en": true,
+  "fields": 22
+ },
+ {
+  "code": "OT2",
+  "title_fi": "Hakemus – Opintotuki - Ammattikorkeakoulut ja yliopistot",
+  "title_en": "Application - Financial aid for students - Universities of applied sciences and universities",
+  "has_en": true,
+  "fields": 85
+ },
+ {
+  "code": "OT20",
+  "title_fi": "Hakemus - Opintolainavähennys",
+  "title_en": "Claim - Student loan tax deduction",
+  "has_en": true,
+  "fields": 66
+ },
+ {
+  "code": "OT29",
+  "title_fi": "Ilmoitus - Ulkomaisessa oppilaitoksessa suoritettu tutkinto",
+  "title_en": "Notification Degree completed in a foreign educational institution",
+  "has_en": true,
+  "fields": 35
+ },
+ {
+  "code": "OT3",
+  "title_fi": "Hakemus – Opintotuki - Ulkomailla tutkintoa suorittavat",
+  "title_en": "Application - Financial aid for students - For those pursuing a degree abroad",
+  "has_en": true,
+  "fields": 87
+ },
+ {
+  "code": "OT30",
+  "title_fi": "Hakemus - Opintolainahyvitys",
+  "title_en": "Claim - Student loan compensation",
+  "has_en": true,
+  "fields": 41
+ },
+ {
+  "code": "OT31",
+  "title_fi": "Vastaus opintojen edistymisen seurannan selvityspyyntöön",
+  "title_en": "Reply to the request for information about academic progress",
+  "has_en": true,
+  "fields": 34
+ },
+ {
+  "code": "OT5",
+  "title_fi": "Oppilaitoksen valvontailmoitus - Opintotuki",
+  "title_en": null,
+  "has_en": false,
+  "fields": 48
+ },
+ {
+  "code": "OT7",
+  "title_fi": "Hakemus - Opintolainan korkoavustus",
+  "title_en": "Application - Assistance with student loan interest",
+  "has_en": true,
+  "fields": 37
+ },
+ {
+  "code": "SV127",
+  "title_fi": "Hakemus - Suomessa syntyneet sairaanhoitokustannukset",
+  "title_en": "Claim - Medical care expenses incurred in Finland",
+  "has_en": true,
+  "fields": 28
+ },
+ {
+  "code": "SV128",
+  "title_fi": "Hakemus - Ulkomailla syntyneet sairaanhoitokustannukset",
+  "title_en": "Claim - Medical care expenses incurred abroad",
+  "has_en": true,
+  "fields": 95
+ },
+ {
+  "code": "SV129",
+  "title_fi": "Hakemus - Lupa saada hoitoa asuinvaltion ulkopuolella",
+  "title_en": "Application - Authorisation to obtain treatment outside the country of residence",
+  "has_en": true,
+  "fields": 34
+ },
+ {
+  "code": "SV130",
+  "title_fi": "Tilitys matkakustannuksista",
+  "title_en": null,
+  "has_en": false,
+  "fields": 270
+ },
+ {
+  "code": "SV131",
+  "title_fi": "Tilitys Suomessa syntyneistä sairausvakuutuslain mukaisista kustannuksista",
+  "title_en": null,
+  "has_en": false,
+  "fields": 234
+ },
+ {
+  "code": "SV132",
+  "title_fi": "Palveluntuottajan tilitys - Suomessa syntyneet sairaanhoitokustannukset",
+  "title_en": null,
+  "has_en": false,
+  "fields": 267
+ },
+ {
+  "code": "SV133",
+  "title_fi": "Vakuutusyhtiön / työnantajan tilitys - Ulkomailla syntyneet sairaanhoitokustannukset",
+  "title_en": null,
+  "has_en": false,
+  "fields": 226
+ },
+ {
+  "code": "SV134",
+  "title_fi": "Hakemus - Ennakkoilmoitus ulkomailla annettavan sairaanhoidon korvauksesta",
+  "title_en": "Application - Prior information notice of reimbursement for medical care abroad",
+  "has_en": true,
+  "fields": 24
+ },
+ {
+  "code": "SV139",
+  "title_fi": "Hakemus - Todistus oikeudesta hoitoetuuksiin Suomessa",
+  "title_en": "Application - Certificate of entitlement to medical treatment in Finland (seasonal worker)",
+  "has_en": true,
+  "fields": 14
+ },
+ {
+  "code": "SV140",
+  "title_fi": "Hakemus - Oikeus sairaanhoitoon Suomesta muutettaessa",
+  "title_en": "Application - Entitlement to medical care when moving from Finland",
+  "has_en": true,
+  "fields": 29
+ },
+ {
+  "code": "SV141",
+  "title_fi": "Hakemus - Oikeus sairaanhoitoon Suomeen muutettaessa",
+  "title_en": "Application - Entitlement to medical care when moving to Finland",
+  "has_en": true,
+  "fields": 24
+ },
+ {
+  "code": "SV142",
+  "title_fi": "Ilmoitus - Ulkomailla asuvan perheenjäsenen hoito-oikeuden selvittäminen",
+  "title_en": "Notice - Determination of entitlement to medical care of a family member who is resident abroad",
+  "has_en": true,
+  "fields": 60
+ },
+ {
+  "code": "SV143",
+  "title_fi": "Selvitys tapaturmasta",
+  "title_en": "Accident report",
+  "has_en": true,
+  "fields": 28
+ },
+ {
+  "code": "SV15",
+  "title_fi": "Hakemus - Vanhempien etuudet",
+  "title_en": "Application - Parental benefits",
+  "has_en": true,
+  "fields": 85
+ },
+ {
+  "code": "SV157",
+  "title_fi": "Hakemus - Kela-kortti",
+  "title_en": "Application - Kela-card",
+  "has_en": true,
+  "fields": 11
+ },
+ {
+  "code": "SV16",
+  "title_fi": "Hakemus - Erityisraskausraha synnyttävälle",
+  "title_en": "Application - Special pregnancy allowance for the birthing parent",
+  "has_en": true,
+  "fields": 68
+ },
+ {
+  "code": "SV17",
+  "title_fi": "Ilmoitus - Vanhempainpäivärahat",
+  "title_en": "Notification - Daily allowances for parents",
+  "has_en": true,
+  "fields": 35
+ },
+ {
+  "code": "SV178",
+  "title_fi": "Hakemus - Suomessa syntyneet lääkekustannukset",
+  "title_en": "Claim - Medicine expenses incurred in Finland",
+  "has_en": true,
+  "fields": 45
+ },
+ {
+  "code": "SV18",
+  "title_fi": "Työnantajan hakemus - Vanhempainpäiväraha-ajan vuosilomakustannukset tai perhevapaakorvaus",
+  "title_en": "Employer’s application - Annual leave costs during parental allowance periods or family leave compensation",
+  "has_en": true,
+  "fields": 44
+ },
+ {
+  "code": "SV193",
+  "title_fi": "Hakemus - Eurooppalainen sairaanhoitokortti",
+  "title_en": "Application - European Health Insurance Card",
+  "has_en": true,
+  "fields": 11
+ },
+ {
+  "code": "SV28",
+  "title_fi": "Ilmoitus - Osasairauspäiväraha",
+  "title_en": "Notice - Partial sickness allowance",
+  "has_en": true,
+  "fields": 25
+ },
+ {
+  "code": "SV4",
+  "title_fi": "Hakemus - Matkakorvaus",
+  "title_en": "Claim - Reimbursement for travel expenses",
+  "has_en": true,
+  "fields": 185
+ },
+ {
+  "code": "SV8",
+  "title_fi": "Hakemus - Sairauspäivärahat / Selvitys tapaturmasta",
+  "title_en": "Claim - Sickness allowances / Accident report",
+  "has_en": true,
+  "fields": 106
+ },
+ {
+  "code": "SV89",
+  "title_fi": "Hakemus - Erityishoitoraha",
+  "title_en": "Application - Special care allowance",
+  "has_en": true,
+  "fields": 64
+ },
+ {
+  "code": "SV94",
+  "title_fi": "Todistus lapsen nimeämisestä adoptoimista varten tai adoptiolapsen hoitoon ottamisesta",
+  "title_en": null,
+  "has_en": false,
+  "fields": 26
+ },
+ {
+  "code": "SV95",
+  "title_fi": "Ilmoitus lapsen luovuttamisesta, huostaanotosta tai kiireellisestä sijoituksesta",
+  "title_en": null,
+  "has_en": false,
+  "fields": 18
+ },
+ {
+  "code": "SV96",
+  "title_fi": "Työnantajan ilmoitus erityisraskausrahaa varten",
+  "title_en": "Employer’s notification for special pregnancy allowance",
+  "has_en": true,
+  "fields": 57
+ },
+ {
+  "code": "TO1",
+  "title_fi": "Hakemus - Toimeentulotuki",
+  "title_en": "Application - Social assistance",
+  "has_en": true,
+  "fields": 196
+ },
+ {
+  "code": "TO10",
+  "title_fi": "Liite - Toimeentulotuki - Selvitys asunnonhausta",
+  "title_en": null,
+  "has_en": false,
+  "fields": 36
+ },
+ {
+  "code": "TO2",
+  "title_fi": "Hakemus - Toimeentulotuki - Vuokravakuus",
+  "title_en": "Application - Social assistance - Rental security deposit",
+  "has_en": true,
+  "fields": 36
+ },
+ {
+  "code": "TO3",
+  "title_fi": "Kustannusten saate - Toimeentulotuki",
+  "title_en": "Accompanying form concerning expenses - Social assistance",
+  "has_en": true,
+  "fields": 10
+ },
+ {
+  "code": "TO4",
+  "title_fi": "Liite - Toimeentulotuki - Yrittäjän tuloselvitys",
+  "title_en": "Appendix - Social assistance - Statement of self-employment income",
+  "has_en": true,
+  "fields": 62
+ },
+ {
+  "code": "TO5",
+  "title_fi": "Oikaisuvaatimus - Toimeentulotuki",
+  "title_en": "Rectification request - Social assistance",
+  "has_en": true,
+  "fields": 35
+ },
+ {
+  "code": "TO6",
+  "title_fi": "Sähkövakuuden realisointivaatimus",
+  "title_en": "Request to cash security deposit for electricity",
+  "has_en": true,
+  "fields": 60
+ },
+ {
+  "code": "TO7",
+  "title_fi": "Vuokravakuuden realisointivaatimus",
+  "title_en": "Request to cash rent security deposit",
+  "has_en": true,
+  "fields": 67
+ },
+ {
+  "code": "TT4",
+  "title_fi": "TT4",
+  "title_en": null,
+  "has_en": false,
+  "fields": 0
+ },
+ {
+  "code": "TU1",
+  "title_fi": "Hakemus - Vammaisen henkilön tulkkauspalvelu",
+  "title_en": "Application - Interpreter services for persons with disabilities",
+  "has_en": true,
+  "fields": 21
+ },
+ {
+  "code": "TU10",
+  "title_fi": "Liite - Asiakastietolomake - Kuulovammainen asiakas",
+  "title_en": null,
+  "has_en": false,
+  "fields": 51
+ },
+ {
+  "code": "TU11",
+  "title_fi": "Liite - Asiakastietolomake - Puhevammainen asiakas",
+  "title_en": null,
+  "has_en": false,
+  "fields": 77
+ },
+ {
+  "code": "TU12",
+  "title_fi": "Liite - Asiakastietolomake - Kuulonäkövammainen asiakas",
+  "title_en": null,
+  "has_en": false,
+  "fields": 60
+ },
+ {
+  "code": "TU2",
+  "title_fi": "Hakemus - Vammaisen henkilön opiskelutulkkaus",
+  "title_en": null,
+  "has_en": false,
+  "fields": 22
+ },
+ {
+  "code": "TU3",
+  "title_fi": "Hakemus - Vammaisen henkilön tulkkauspalvelu - Ulkomaanmatka",
+  "title_en": null,
+  "has_en": false,
+  "fields": 52
+ },
+ {
+  "code": "TU4",
+  "title_fi": "Hakemus - Vammaisen henkilön etätulkkauslaite",
+  "title_en": null,
+  "has_en": false,
+  "fields": 22
+ },
+ {
+  "code": "TU7",
+  "title_fi": "Liite - Vammaisen henkilön etätulkkauslaite - Asiantuntijan lausunto",
+  "title_en": null,
+  "has_en": false,
+  "fields": 13
+ },
+ {
+  "code": "Y100",
+  "title_fi": "Suostumus - Henkilötietojen vaihtoon ja käsittelyyn",
+  "title_en": "Statement of consent - For the exchange and processing of personal information",
+  "has_en": true,
+  "fields": 38
+ },
+ {
+  "code": "Y12",
+  "title_fi": "Ilmoitus - Tiedot vuokranantajasta",
+  "title_en": null,
+  "has_en": false,
+  "fields": 17
+ },
+ {
+  "code": "Y14",
+  "title_fi": "Selvitys liikamaksusta",
+  "title_en": "Benefit overpayment details",
+  "has_en": true,
+  "fields": 11
+ },
+ {
+  "code": "Y17",
+  "title_fi": "Ilmoitus työnantajan maksamasta palkasta",
+  "title_en": "Employer’s pay report",
+  "has_en": true,
+  "fields": 55
+ },
+ {
+  "code": "Y31",
+  "title_fi": "Hakemus - Valtion korvaus hoitokustannuksista",
+  "title_en": null,
+  "has_en": false,
+  "fields": 54
+ },
+ {
+  "code": "Y32",
+  "title_fi": "Hakemus - Valtion korvaus kiireellisen sosiaalipalvelun kustannuksista",
+  "title_en": null,
+  "has_en": false,
+  "fields": 30
+ },
+ {
+  "code": "Y38",
+  "title_fi": "Ilmoitus - Muutto ulkomaille tai työskentely ulkomailla",
+  "title_en": "Notification - Moving from Finland or employment abroad",
+  "has_en": true,
+  "fields": 110
+ },
+ {
+  "code": "Y60",
+  "title_fi": "Tarkastuspyyntö",
+  "title_en": "Request to review personal information",
+  "has_en": true,
+  "fields": 41
+ },
+ {
+  "code": "Y77",
+  "title_fi": "Ilmoitus - Muutto Suomeen tai työskentely Suomessa",
+  "title_en": "Notification - Moving to Finland or employment in Finland",
+  "has_en": true,
+  "fields": 86
+ },
+ {
+  "code": "Y8",
+  "title_fi": "Liite - Lasten hoidon tuet - Yrittäjän tuloselvitys",
+  "title_en": "Appendix - Child care allowances - Statement of self-employment income",
+  "has_en": true,
+  "fields": 38
+ }
+]

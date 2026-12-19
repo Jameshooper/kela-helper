@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block nav %}{% endblock %}
+{% block heading %}Choose a PIN{% endblock %}
+{% block body %}
+<p>This app holds your bank account and travel details. Choose a PIN of at least 6 digits; it is asked every time you open the app.</p>
+{% if error %}<p class="warn">{{ error }}</p>{% endif %}
+<form method="post">
+  <label for="pin">PIN</label><input type="password" id="pin" name="pin" inputmode="numeric" autocomplete="new-password">
+  <label for="pin2">Repeat PIN</label><input type="password" id="pin2" name="pin2" inputmode="numeric" autocomplete="new-password">
+  <button type="submit">Save PIN</button>
+</form>
+{% endblock %}

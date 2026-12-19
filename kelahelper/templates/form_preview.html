@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>{{ entry.code }} {{ entry.title(lang) }}</h1>
+{% if error %}<p class="error">{{ error }}</p>
+{% else %}
+<p>Language: {{ 'English' if lang == 'en' else 'Suomi' }}
+{% if entry.has_en %}· <a href="?lang={{ 'fi' if lang == 'en' else 'en' }}">{{ 'Suomeksi' if lang == 'en' else 'In English' }}</a>{% endif %}</p>
+<p>Check these guesses before filling. Anything not listed is left blank for you.</p>
+<table>
+  <tr><th>Printed label</th><th>Profile value</th><th></th></tr>
+  {% for r in rows %}
+  <tr><td>{{ r.label }}</td><td>{{ r.attr }}</td><td>{{ 'will fill' if r.has_value else 'empty in profile, add it on the Profile page' }}</td></tr>
+  {% else %}<tr><td colspan="3">No personal-detail fields recognised on this form.</td></tr>
+  {% endfor %}
+</table>
+<p>{{ other }} other field(s) are left for you to fill in.</p>
+<form method="post" action="{{ entry.code }}/fill"><input type="hidden" name="lang" value="{{ lang }}"><button>Fill and download</button></form>
+{% endif %}
+{% endblock %}

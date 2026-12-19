@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kela helper</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="static/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kela">
+<style>
+  body{font-family:-apple-system,system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;line-height:1.5;color:#1c1c1e}
+  nav a{margin-right:1rem}
+  label{display:block;margin:.8rem 0 .2rem;font-weight:600}
+  input[type=text],input[type=number],select{width:100%;padding:.5rem;font-size:1rem;box-sizing:border-box}
+  button{margin-top:1rem;padding:.6rem 1.2rem;font-size:1rem}
+  .warn{background:#fff4d6;padding:.6rem .8rem;border-radius:.4rem}
+  .check{display:flex;gap:.5rem;align-items:center;font-weight:400}
+</style>
+</head>
+<body>
+{% block nav %}<nav><a href="./">Home</a><a href="profile">Profile</a><a href="travel">Travel and taxi</a></nav>{% endblock %}
+<h1>{% block heading %}Kela helper{% endblock %}</h1>
+{% block body %}{% endblock %}
+</body>
+</html>

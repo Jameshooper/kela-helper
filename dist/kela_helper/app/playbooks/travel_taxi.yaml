@@ -1,0 +1,14 @@
+# Sources and last-checked date. The decision rules live in kelahelper/travel.py; change both together.
+id: travel_taxi
+title: Travel reimbursement and Kela taxi
+last_checked: 2026-12-19
+source_urls:
+  - https://www.kela.fi/travel-costs
+  - https://www.kela.fi/transport-by-taxi
+  - https://www.kela.fi/reimbursements-of-travel-costs-how-to-claim
+forms: [SV 4, SV 67]
+routes:
+  taxi: Book through the regional Kela taxi number before the trip; the driver applies the reimbursement; you pay a copayment of at most EUR 25 per one-way trip. A taxi cannot be reimbursed after the trip.
+  own_car: Claim afterwards in OmaKela or on form SV 4. Under 200 km one way to public healthcare needs no SV 67. 0.33 EUR/km is paid on the part above the EUR 25 deductible per one-way trip; EUR 300 a year at most; claim small trips too.
+  public: Claim afterwards in OmaKela or on form SV 4.
+  sv67: Needed for taxi for health reasons (except single trips ordered by the healthcare provider), for private healthcare, and for own car over 200 km one way to public healthcare.
