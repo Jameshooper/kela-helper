@@ -32,6 +32,12 @@ FORM_URL = SITE + "/api/benefit-forms/{}.pdf"
 UA = "kelahelper-index-builder"
 LINK_RE = re.compile(r"benefit-forms/([A-Z]{1,3})\s?(\d{1,3})(e|r)?\.pdf", re.I)
 CODE_RE = re.compile(r"^([A-Z]{1,3})(\d{1,3})$")
+# Some PDFs carry only "KV 2 01.17" (code and version) as their title.
+VERSION_ONLY_RE = re.compile(r"^[A-Z]{1,3}\s?\d{1,3}[er]?(\s+\d{2}\.\d{2})?$", re.I)
+
+
+def usable(title: str | None) -> str | None:
+    return None if not title or VERSION_ONLY_RE.match(title) else title
 
 
 def get(url: str, tries: int = 3) -> bytes | None:
@@ -74,13 +80,16 @@ def read_pdf(code: str) -> tuple[str | None, int] | None:
     return title, len(reader.get_fields() or {})
 
 
-def describe(code: str) -> dict | None:
+def describe(code: str, old: dict | None = None) -> dict | None:
+    """Title from the PDF; an earlier index title wins over a code-only one."""
     fi = read_pdf(code)
     if not fi:
         return None
     en = read_pdf(code + "e")
-    return {"code": code, "title_fi": fi[0] or code, "title_en": en[0] if en else None,
-            "has_en": bool(en), "fields": fi[1]}
+    old = old or {}
+    title_fi = usable(fi[0]) or old.get("title_fi") or code
+    title_en = (usable(en[0]) or old.get("title_en")) if en else None
+    return {"code": code, "title_fi": title_fi, "title_en": title_en, "has_en": bool(en), "fields": fi[1]}
 
 
 def sort_key(code: str):
@@ -101,7 +110,7 @@ def main() -> int:
     codes = sorted(found | set(old), key=sort_key)
     print(f"{len(found)} linked codes, {len(codes)} with the old index", file=sys.stderr)
     with ThreadPoolExecutor(args.workers) as pool:
-        rows = list(pool.map(describe, codes))
+        rows = list(pool.map(lambda c: describe(c, old.get(c)), codes))
     out = []
     for code, row in zip(codes, rows):
         if row:

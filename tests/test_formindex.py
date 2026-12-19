@@ -58,3 +58,12 @@ def test_search_empty_or_nonsense_returns_nothing(idx):
 
 def test_unknown_code_get_returns_none(idx):
     assert idx.get("ZZ999") is None
+
+
+def test_shipped_index_covers_common_benefits():
+    idx = FormIndex.load()
+    assert len(idx.forms) > 100
+    assert [f.code for f in idx.search("EU disability card", "en")] == ["VK1"]
+    assert "VK1" in [f.code for f in idx.search("vammaiskortti")]
+    assert "LL1" in [f.code for f in idx.search("child benefit", "en")]
+    assert "LL1" in [f.code for f in idx.search("lapsilisä")]
