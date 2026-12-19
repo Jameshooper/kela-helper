@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% set active = "forms" %}
+{% block heading %}Find a Kela form{% endblock %}
 {% block body %}
-<h1>Find a Kela form</h1>
 <form method="get" action="forms">
   <input name="q" value="{{ q }}" placeholder="Form name or code, e.g. SV 4 or matkakorvaus" autofocus>
   <label><input type="radio" name="lang" value="fi" {% if lang == 'fi' %}checked{% endif %}> Suomi</label>

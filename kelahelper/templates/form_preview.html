@@ -1,6 +1,7 @@
 {% extends "base.html" %}
+{% set active = "forms" %}
+{% block heading %}{{ entry.code }} {{ entry.title(lang) }}{% endblock %}
 {% block body %}
-<h1>{{ entry.code }} {{ entry.title(lang) }}</h1>
 {% if error %}<p class="error">{{ error }}</p>
 {% else %}
 <p>Language: {{ 'English' if lang == 'en' else 'Suomi' }}
