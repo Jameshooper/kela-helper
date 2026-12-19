@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Find a Kela form</h1>
+<form method="get" action="forms">
+  <input name="q" value="{{ q }}" placeholder="Form name or code, e.g. SV 4 or matkakorvaus" autofocus>
+  <label><input type="radio" name="lang" value="fi" {% if lang == 'fi' %}checked{% endif %}> Suomi</label>
+  <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %}> English</label>
+  <button>Search</button>
+</form>
+{% if q and not results %}<p>No match in my list. If you know the code, try <a href="forms/{{ q|replace(' ', '') }}?lang={{ lang }}">{{ q }}</a> directly on Kela.</p>{% endif %}
+<ul>
+{% for f in results %}
+  <li><a href="forms/{{ f.code }}?lang={{ lang }}">{{ f.code }}</a> {{ f.title(lang) }}
+    {% if lang == 'en' and not f.has_en %}<em>(only in Finnish)</em>{% endif %}</li>
+{% endfor %}
+</ul>
+{% endblock %}

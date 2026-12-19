@@ -1,0 +1,429 @@
+"""Flask app: thin routes over the logic modules. All links are relative so HA ingress works."""
+from __future__ import annotations
+
+import math
+import os
+import time
+import uuid
+from datetime import date, datetime
+from pathlib import Path
+from typing import Callable
+
+from pypdf.errors import PyPdfError
+from flask import Flask, abort, redirect, render_template, request, send_from_directory, session
+
+from kelahelper.auth import pin_is_set, session_secret, set_pin, verify_pin
+from kelahelper.checklist import build_checklist
+from kelahelper.download import fetch_blank
+from kelahelper.autolabel import guess_fields
+from kelahelper.formindex import FormEntry, FormIndex, normalize_code
+from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
+from kelahelper.pdffill import fill_form
+from kelahelper.playbooks import is_stale, load_playbook
+from kelahelper.profile import Profile, load_profile, save_profile
+from kelahelper.profiles import ProfileStore
+from kelahelper.scan import EMAIL_RE, PHONE_RE, scan_pdf, valid_iban, valid_pid
+import json
+import tempfile
+from kelahelper import mcpserver
+from kelahelper.tracker import Tracker, claim_deadline
+from kelahelper.travel import TripAnswers, decide_travel
+
+DEFAULT_PLAYBOOKS = Path(__file__).resolve().parent.parent / "playbooks"
+FORM_MAX_AGE = 24 * 3600  # re-download the blank form daily so field changes are noticed
+FILLED_MAX_AGE = 24 * 3600  # filled forms hold personal data: delete after a day
+
+
+def create_app(
+    data_dir: Path,
+    fetch: Callable = fetch_blank,
+    today: Callable[[], date] = date.today,
+    now: Callable[[], datetime] = datetime.now,
+    playbooks_dir: Path = DEFAULT_PLAYBOOKS,
+) -> Flask:
+    data_dir = Path(data_dir)
+    data_dir.mkdir(parents=True, exist_ok=True)
+    filled_dir = data_dir / "filled"
+    forms_dir = data_dir / "forms"
+    profiles = ProfileStore(data_dir)
+
+    def active_id() -> str:
+        pid = session.get("profile")
+        return pid if profiles.has(pid) else profiles.default_id()
+
+    def active_path() -> Path:
+        return profiles.path(active_id())
+    tracker = Tracker(data_dir / "tracker.db")
+    playbook = load_playbook(Path(playbooks_dir) / "travel_taxi.yaml")
+
+    app = Flask(__name__)
+    app.secret_key = session_secret(data_dir)
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
+    open_endpoints = {"unlock", "setup_pin", "manifest", "static", "mcp_endpoint"}
+
+    def rel(target: str) -> str:
+        """Relative redirect target, so it works under the HA ingress path prefix."""
+        return "../" * (request.path.count("/") - 1) + target
+
+    @app.before_request
+    def gate():
+        if request.endpoint in open_endpoints:
+            return None
+        if not pin_is_set(data_dir):
+            return redirect(rel("setup-pin"))
+        if not session.get("unlocked"):
+            return redirect(rel("unlock"))
+        return None
+
+    @app.route("/setup-pin", methods=["GET", "POST"])
+    def setup_pin():
+        if pin_is_set(data_dir):
+            abort(403)
+        if request.method == "POST":
+            pin, pin2 = request.form.get("pin", ""), request.form.get("pin2", "")
+            if pin != pin2:
+                return render_template("setup_pin.html", error="The PINs do not match."), 400
+            try:
+                set_pin(data_dir, pin)
+            except ValueError as exc:
+                return render_template("setup_pin.html", error=str(exc)), 400
+            session["unlocked"] = True
+            return redirect("./")
+        return render_template("setup_pin.html", error=None)
+
+    @app.route("/unlock", methods=["GET", "POST"])
+    def unlock():
+        if request.method == "POST":
+            if verify_pin(data_dir, request.form.get("pin", ""), now()):
+                session["unlocked"] = True
+                return redirect("./")
+            return render_template("unlock.html", error="Wrong PIN, or locked for 15 minutes after 5 wrong tries."), 401
+        return render_template("unlock.html", error=None)
+
+    @app.get("/manifest.webmanifest")
+    def manifest():
+        return send_from_directory(Path(app.static_folder), "manifest.webmanifest", mimetype="application/manifest+json")
+
+    @app.get("/")
+    def home():
+        return render_template("home.html", due=tracker.due_soon(today()))
+
+    @app.route("/profile", methods=["GET", "POST"])
+    def profile():
+        if request.method == "POST":
+            fields = Profile.__dataclass_fields__
+            save_profile(Profile(**{k: request.form.get(k, "").strip() for k in fields}), active_path())
+            return redirect("profile")
+        return render_template("profile.html", p=load_profile(active_path()), profiles=profiles.list(), active=active_id())
+
+    @app.post("/profiles/select")
+    def profiles_select():
+        pid = request.form.get("id", "")
+        if profiles.has(pid):
+            session["profile"] = pid
+        return redirect("../profile")
+
+    @app.post("/profiles/new")
+    def profiles_new():
+        try:
+            session["profile"] = profiles.create(request.form.get("label", ""))
+        except ValueError:
+            pass
+        return redirect("../profile")
+
+    @app.post("/profiles/<pid>/delete")
+    def profiles_delete(pid: str):
+        try:
+            profiles.delete(pid)
+        except (KeyError, ValueError):
+            pass
+        return redirect("../../profile")
+
+    def get_blank() -> Path:
+        """Cached blank SV 4, refreshed daily; a stale copy is used only if the refresh fails."""
+        blank = forms_dir / "SV4e.pdf"
+        if not blank.exists() or time.time() - blank.stat().st_mtime > FORM_MAX_AGE:
+            try:
+                fetch(SV4_URL, blank)
+            except (ValueError, OSError):
+                if not blank.exists():
+                    raise
+        return blank
+
+    def prepare_sv4() -> tuple[str, list[str]]:
+        filled_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(filled_dir, 0o700)
+        cutoff = time.time() - FILLED_MAX_AGE
+        for old in filled_dir.glob("SV4-*.pdf"):
+            if old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+        name = f"SV4-{uuid.uuid4().hex[:8]}.pdf"
+        for attempt in (1, 2):
+            blank = get_blank()
+            try:
+                return name, fill_form(blank, SV4_MAPPING, load_profile(active_path()), filled_dir / name)
+            except PyPdfError:
+                blank.unlink(missing_ok=True)  # corrupt cache: download again once
+                if attempt == 2:
+                    raise
+        raise AssertionError("unreachable")
+
+    @app.route("/travel", methods=["GET", "POST"])
+    def travel():
+        if request.method == "GET":
+            return render_template("travel.html", error=None)
+        f = request.form
+        try:
+            km = float(f.get("one_way_km", "") or 0)
+        except ValueError:
+            km = float("nan")
+        mode = f.get("mode", "own_car")
+        if not math.isfinite(km) or (mode == "own_car" and km <= 0):
+            return render_template("travel.html", error="Please enter the one-way distance in km (more than 0)."), 400
+        answers = TripAnswers(
+            mode=mode,
+            provider=f.get("provider", "public"),
+            one_way_km=km,
+            treatment_kela_reimbursable=f.get("treatment_kela_reimbursable") == "on",
+            provider_orders_single_trip=f.get("provider_orders_single_trip") == "on",
+            after_the_fact=f.get("after_the_fact") == "on",
+        )
+        advice = decide_travel(answers)
+
+        unfilled: list[str] = []
+        forms: list[str] = []
+        download_name = None
+        warning = None
+        if advice.route in ("claim_omakela", "claim_form_sv4"):
+            try:
+                download_name, unfilled = prepare_sv4()
+                forms = ["SV 4"]
+            except (ValueError, OSError, PyPdfError) as exc:
+                warning = f"Could not download or fill the SV 4 form ({exc}). Use the online claim in OmaKela instead."
+
+        return render_template(
+            "result.html",
+            advice=advice,
+            steps=build_checklist(advice, unfilled, forms, SV4_LABELS),
+            download_name=download_name,
+            warning=warning,
+            playbook=playbook,
+            stale=is_stale(playbook, today()),
+        )
+
+    form_index = FormIndex.load()
+
+    def entry_for(code: str) -> FormEntry:
+        c = normalize_code(code)
+        if not c:
+            abort(404)
+        return form_index.get(c) or FormEntry(c, c, None, True, 0)  # unknown code: try it on Kela
+
+    def cached_blank(entry: FormEntry, lang: str) -> Path:
+        """Blank form cached per code and language, refreshed daily; stale copy only if refresh fails."""
+        forms_dir.mkdir(parents=True, exist_ok=True)
+        blank = forms_dir / f"{entry.code}{'e' if lang == 'en' else ''}.pdf"
+        if not blank.exists() or time.time() - blank.stat().st_mtime > FORM_MAX_AGE:
+            try:
+                fetch(entry.url(lang), blank)
+            except (ValueError, OSError):
+                if not blank.exists():
+                    raise
+        return blank
+
+    def lang_arg(raw: str | None) -> str:
+        return "en" if raw == "en" else "fi"
+
+    @app.get("/forms")
+    def forms_search():
+        lang = lang_arg(request.args.get("lang"))
+        q = request.args.get("q", "").strip()
+        return render_template("forms.html", q=q, lang=lang, results=form_index.search(q, lang) if q else [])
+
+    def form_context(code: str, lang: str):
+        entry = entry_for(code)
+        lang = entry.language_for(lang)
+        blank = cached_blank(entry, lang)
+        return entry, lang, blank, guess_fields(blank)
+
+    @app.get("/forms/<code>")
+    def form_preview(code: str):
+        lang = lang_arg(request.args.get("lang"))
+        entry = entry_for(code)
+        try:
+            entry, lang, blank, guesses = form_context(code, lang)
+        except (ValueError, OSError, PyPdfError) as exc:
+            return render_template("form_preview.html", entry=entry, lang=lang, error=f"Could not download or read the form ({exc}).", rows=[]), 502
+        prof = load_profile(active_path())
+        rows = [
+            {"label": g.label or g.field, "attr": g.attr, "has_value": bool(g.attr and getattr(prof, g.attr, ""))}
+            for g in guesses if g.attr
+        ]
+        other = len(guesses) - len(rows)
+        return render_template("form_preview.html", entry=entry, lang=lang, error=None, rows=rows, other=other)
+
+    @app.post("/forms/<code>/fill")
+    def form_fill(code: str):
+        lang = lang_arg(request.form.get("lang"))
+        try:
+            entry, lang, blank, guesses = form_context(code, lang)
+            filled_dir.mkdir(parents=True, exist_ok=True)
+            os.chmod(filled_dir, 0o700)
+            name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
+            mapping = {g.field: g.attr for g in guesses if g.attr}
+            fill_form(blank, mapping, load_profile(active_path()), filled_dir / name)
+        except (ValueError, OSError, PyPdfError) as exc:
+            return render_template("form_preview.html", entry=entry_for(code), lang=lang, error=f"Could not fill the form ({exc}).", rows=[]), 502
+        return redirect(f"../../download/{name}")
+
+    SCAN_ATTRS = ("personal_id", "phone", "email", "iban", "address")
+    SCAN_LABELS = {"personal_id": "Personal identity code", "phone": "Phone", "email": "E-mail",
+                   "iban": "Bank account (IBAN)", "address": "Address"}
+    SCAN_VALID = {
+        "personal_id": valid_pid,
+        "iban": valid_iban,
+        "email": lambda v: bool(EMAIL_RE.fullmatch(v)),
+        "phone": lambda v: bool(PHONE_RE.fullmatch(v)),
+        "address": lambda v: 0 < len(v) <= 120,
+    }
+
+    @app.route("/scan", methods=["GET", "POST"])
+    def scan():
+        label = dict(profiles.list()).get(active_id(), "")
+        if request.method == "GET":
+            return render_template("scan.html", found=None, error=None, who=label)
+        f = request.files.get("file")
+        head = f.read(8) if f else b""
+        if not f or not (head.startswith(b"%PDF") or head.startswith(b"\x89PNG") or head.startswith(b"\xff\xd8")):
+            return render_template("scan.html", found=None, error="Please choose a PDF, PNG or JPG file.", who=label), 400
+        f.seek(0)
+        with tempfile.TemporaryDirectory() as tmp:  # never kept: deleted as soon as it is read
+            path = Path(tmp) / "upload"
+            path.write_bytes(f.read())
+            found = scan_pdf(path)
+        rows = [(a, SCAN_LABELS[a], found[a]) for a in SCAN_ATTRS if a in found]
+        return render_template("scan.html", found=rows, error=None, who=label)
+
+    @app.post("/scan/apply")
+    def scan_apply():
+        prof = load_profile(active_path())
+        for attr in SCAN_ATTRS:
+            value = request.form.get(attr, "").strip()
+            if request.form.get(f"use_{attr}") == "on" and value and SCAN_VALID[attr](value):
+                setattr(prof, attr, value)
+        save_profile(prof, active_path())
+        return redirect("../profile")
+
+    def prepare_for(code: str, lang: str, pid: str):
+        """Download (cached), match and fill a form for one profile; returns name, filled and missing labels."""
+        entry = entry_for(code)
+        lang = entry.language_for(lang)
+        if not profiles.has(pid):
+            raise KeyError(f"unknown profile {pid}")
+        blank = cached_blank(entry, lang)
+        guesses = guess_fields(blank)
+        prof = load_profile(profiles.path(pid))
+        filled_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(filled_dir, 0o700)
+        name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
+        fill_form(blank, {g.field: g.attr for g in guesses if g.attr}, prof, filled_dir / name)
+        used = [g for g in guesses if g.attr]
+        return {
+            "form": entry.code, "language": lang,
+            "filled": [g.label or g.field for g in used if getattr(prof, g.attr, "")],
+            "needs_input": [g.label or g.field for g in used if not getattr(prof, g.attr, "")],
+            "other_fields_left_blank": len(guesses) - len(used),
+            "download": f"download/{name}",
+            "note": "Fields are matched by their printed label and can be wrong. The person must check the PDF before using it.",
+        }
+
+    def t_find_forms(a):
+        lang = lang_arg(a.get("language"))
+        return [{"code": f.code, "title": f.title(lang), "language": f.language_for(lang)}
+                for f in form_index.search(str(a.get("query", "")), lang)]
+
+    def t_advise(a):
+        km = float(a.get("one_way_km", 0))
+        if not math.isfinite(km):
+            raise ValueError("one_way_km must be a number")
+        adv = decide_travel(TripAnswers(
+            mode=a.get("mode", "own_car"), provider=a.get("provider", "public"), one_way_km=km,
+            treatment_kela_reimbursable=bool(a.get("treatment_kela_reimbursable")),
+            provider_orders_single_trip=bool(a.get("provider_orders_single_trip")),
+            after_the_fact=bool(a.get("after_the_fact"))))
+        return {"route": adv.route, "needs_sv67": adv.needs_sv67, "notes": adv.notes}
+
+    def t_prepare(a):
+        if not normalize_code(str(a.get("form_code", ""))):
+            raise ValueError("form_code must look like SV4 or Y77")
+        try:
+            return prepare_for(str(a.get("form_code", "")), lang_arg(a.get("language")), str(a.get("profile_id", "")))
+        except PyPdfError as exc:
+            raise ValueError(f"could not read the form: {exc}")
+
+    def t_deadlines(a):
+        return [{"benefit": r.benefit_id, "claim_by": r.deadline.isoformat() if r.deadline else None}
+                for r in tracker.due_soon(today(), within_days=int(a.get("within_days", 400)))]
+
+    S = lambda props, req=(): {"type": "object", "properties": props, "required": list(req)}  # noqa: E731
+    mcp_tools = {
+        "find_forms": ({"description": "Find Kela forms by name or code, in Finnish (default) or English.",
+                        "inputSchema": S({"query": {"type": "string"}, "language": {"enum": ["fi", "en"]}}, ["query"])}, t_find_forms),
+        "advise_travel": ({"description": "Which route (taxi, OmaKela claim, SV 4, SV 67) fits a trip. Never submits anything.",
+                           "inputSchema": S({"mode": {"enum": ["taxi", "own_car", "public"]}, "provider": {"enum": ["public", "private"]},
+                                             "one_way_km": {"type": "number"}, "treatment_kela_reimbursable": {"type": "boolean"},
+                                             "provider_orders_single_trip": {"type": "boolean"}, "after_the_fact": {"type": "boolean"}},
+                                            ["mode", "provider", "one_way_km"])}, t_advise),
+        "list_profiles": ({"description": "Profile ids and display names only, never personal details.",
+                           "inputSchema": S({})}, lambda a: [{"id": i, "name": l} for i, l in profiles.list()]),
+        "prepare_form": ({"description": "Download a Kela form and fill the matched personal-detail fields from a profile. "
+                                         "Returns field labels only; the person downloads the PDF in the app.",
+                          "inputSchema": S({"form_code": {"type": "string"}, "profile_id": {"type": "string"},
+                                            "language": {"enum": ["fi", "en"]}}, ["form_code", "profile_id"])}, t_prepare),
+        "pending_deadlines": ({"description": "Claims being tracked and their claim-by dates.",
+                               "inputSchema": S({"within_days": {"type": "integer"}})}, t_deadlines),
+    }
+
+    @app.post("/mcp")
+    def mcp_endpoint():
+        if not mcpserver.token_ok(data_dir, request.headers.get("Authorization", "")):
+            return {"error": "unauthorized"}, 401
+        msg = request.get_json(silent=True)
+        if not isinstance(msg, dict):
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400
+        out = mcpserver.handle(msg, mcp_tools)
+        return ("", 202) if out is None else out
+
+    @app.route("/mcp-token", methods=["GET", "POST"])
+    def mcp_token():
+        token = mcpserver.new_token(data_dir) if request.method == "POST" else None
+        return render_template("mcp_token.html", token=token, exists=mcpserver.has_token(data_dir))
+
+    @app.get("/download/<path:name>")
+    def download(name: str):
+        if not name.endswith(".pdf"):
+            abort(404)
+        return send_from_directory(filled_dir, name, as_attachment=True)
+
+    @app.post("/track")
+    def track():
+        try:
+            paid_on = date.fromisoformat(request.form.get("paid_on", ""))
+        except ValueError:
+            abort(400)
+        tracker.add(request.form.get("benefit_id", "sv4")[:40], today(), claim_deadline(paid_on))
+        return redirect("./")
+
+    return app
+
+
+def create_app_from_env() -> Flask:
+    """Entry point for gunicorn in the add-on: data dir from KELA_DATA_DIR."""
+    return create_app(Path(os.environ.get("KELA_DATA_DIR", "./data")))
+
+
+def main() -> None:
+    data_dir = Path(os.environ.get("KELA_DATA_DIR", "./data"))
+    host = os.environ.get("KELA_HOST", "127.0.0.1")
+    create_app(data_dir).run(host=host, port=8099)

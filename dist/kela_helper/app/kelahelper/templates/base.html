@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kela helper</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="static/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kela">
+<meta name="color-scheme" content="light dark">
+<style>
+  :root{color-scheme:light dark;--bg:#ffffff;--fg:#1c1c1e;--muted:#5f5f66;--link:#0a5cc2;--field-bg:#ffffff;--field-fg:#1c1c1e;--border:#b8b8bf;--warn-bg:#fff4d6;--warn-fg:#3d2e00;--err-bg:#fde8e8;--err-fg:#8a1010}
+  @media (prefers-color-scheme:dark){:root{--bg:#111113;--fg:#f2f2f7;--muted:#a8a8b0;--link:#7ab8ff;--field-bg:#1f1f23;--field-fg:#f2f2f7;--border:#4a4a52;--warn-bg:#3a2f08;--warn-fg:#ffe7a3;--err-bg:#3d1414;--err-fg:#ffb4b4}}
+  html{background:var(--bg)}
+  body{font-family:-apple-system,system-ui,sans-serif;max-width:40rem;margin:0 auto;padding:1rem;line-height:1.5;background:var(--bg);color:var(--fg)}
+  a{color:var(--link)}
+  nav a{margin-right:1rem}
+  label{display:block;margin:.8rem 0 .2rem;font-weight:600;color:var(--fg)}
+  input[type=text],input[type=number],input[type=password],input:not([type]),select,textarea{width:100%;padding:.5rem;font-size:1rem;box-sizing:border-box;background:var(--field-bg);color:var(--field-fg);border:1px solid var(--border);border-radius:.4rem}
+  input::placeholder{color:var(--muted)}
+  button{margin-top:1rem;padding:.6rem 1.2rem;font-size:1rem}
+  .warn{background:var(--warn-bg);color:var(--warn-fg);padding:.6rem .8rem;border-radius:.4rem}
+  .error{background:var(--err-bg);color:var(--err-fg);padding:.6rem .8rem;border-radius:.4rem}
+  .check{display:flex;gap:.5rem;align-items:center;font-weight:400}
+</style>
+</head>
+<body>
+{% block nav %}<nav><a href="./">Home</a><a href="profile">Profile</a><a href="travel">Travel and taxi</a></nav>{% endblock %}
+<h1>{% block heading %}Kela helper{% endblock %}</h1>
+{% block body %}{% endblock %}
+</body>
+</html>

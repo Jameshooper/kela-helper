@@ -1,0 +1,94 @@
+import shutil
+
+from pypdf import PdfReader
+from reportlab.pdfgen import canvas
+
+from conftest import make_client
+
+
+def make_pdf(path):
+    c = canvas.Canvas(str(path))
+    c.drawString(50, 730, "Henkilötunnus")
+    c.acroForm.textfield(name="TX 1", x=50, y=700, width=200, height=22)
+    c.drawString(50, 650, "Matkapäivä")
+    c.acroForm.textfield(name="TX 2", x=50, y=620, width=200, height=22)
+    c.showPage()
+    c.save()
+
+
+def fetcher(calls):
+    def fetch(url, dest):
+        calls.append(url)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        make_pdf(dest)
+    return fetch
+
+
+def save_id(client):
+    client.post("profile", data={"personal_id": "010190-123A", "first_name": "A", "last_name": "B"})
+
+
+def test_search_finds_form_by_name_and_defaults_to_finnish(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms?q=matkakorvaus").get_data(as_text=True)
+    assert "SV4" in html and "/SV4.pdf" not in html
+    assert 'value="fi"' in html
+
+
+def test_search_in_english(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms?q=travel+expenses&lang=en").get_data(as_text=True)
+    assert "SV4" in html
+
+
+def test_preview_downloads_finnish_form_by_default_and_lists_matches(tmp_path):
+    calls = []
+    client, _ = make_client(tmp_path, fetch=fetcher(calls))
+    save_id(client)
+    html = client.get("forms/SV4").get_data(as_text=True)
+    assert calls == ["https://www.kela.fi/api/benefit-forms/SV4.pdf"]
+    assert "Henkilötunnus" in html and "Matkapäivä" not in html and "1 other field" in html
+    assert "will fill" in html and "010190-123A" not in html  # values are never echoed
+
+
+def test_preview_english_uses_english_url(tmp_path):
+    calls = []
+    client, _ = make_client(tmp_path, fetch=fetcher(calls))
+    client.get("forms/SV4?lang=en")
+    assert calls == ["https://www.kela.fi/api/benefit-forms/SV4e.pdf"]
+
+
+def test_fill_writes_matched_fields_only(tmp_path):
+    client, app = make_client(tmp_path, fetch=fetcher([]))
+    save_id(client)
+    r = client.post("forms/SV4/fill", data={"lang": "fi"})
+    assert r.status_code == 302
+    assert r.headers["Location"].startswith("../../download/")
+    pdf = client.get(r.headers["Location"].replace("../..", ""))
+    out = tmp_path / "o.pdf"
+    out.write_bytes(pdf.data)
+    f = PdfReader(out).get_fields()
+    assert f["TX 1"].get("/V") == "010190-123A" and not f["TX 2"].get("/V")
+
+
+def test_unknown_but_well_formed_code_is_tried_on_kela(tmp_path):
+    calls = []
+    client, _ = make_client(tmp_path, fetch=fetcher(calls))
+    assert client.get("forms/SV999").status_code == 200
+    assert calls == ["https://www.kela.fi/api/benefit-forms/SV999.pdf"]
+
+
+def test_garbage_code_is_404_and_nothing_fetched(tmp_path):
+    calls = []
+    client, _ = make_client(tmp_path, fetch=fetcher(calls))
+    assert client.get("forms/..%2Fetc").status_code == 404
+    assert client.get("forms/hello").status_code == 404
+    assert calls == []
+
+
+def test_download_failure_shows_message_not_500(tmp_path):
+    def bad(url, dest):
+        raise ValueError("nope")
+    client, _ = make_client(tmp_path, fetch=bad)
+    r = client.get("forms/SV4")
+    assert r.status_code == 502 and "Could not download" in r.get_data(as_text=True)
