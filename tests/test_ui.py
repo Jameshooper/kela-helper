@@ -2,7 +2,7 @@ import re
 
 from conftest import make_client
 
-PAGES = ["./", "forms", "forms?q=matkakorvaus", "forms?q=seepra", "profile", "scan", "mcp-token", "travel"]
+PAGES = ["/", "forms", "forms?q=matkakorvaus", "forms?q=seepra", "profile", "scan", "mcp-token", "travel"]
 
 
 def test_every_page_has_exactly_one_h1(tmp_path):
@@ -28,3 +28,10 @@ def test_no_absolute_links_and_no_outside_assets(tmp_path):
         html = client.get(p).get_data(as_text=True)
         assert not re.search(r'(href|action|src)="/', html), p
         assert "<script src=" not in html and 'rel="stylesheet"' not in html, p
+
+
+def test_home_shows_four_task_tiles(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("/").get_data(as_text=True)
+    tiles = re.findall(r'<a class="tile" href="([^"]+)"', html)
+    assert tiles == ["forms", "scan", "profile", "mcp-token"]

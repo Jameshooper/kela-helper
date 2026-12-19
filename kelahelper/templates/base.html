@@ -74,6 +74,8 @@
   .list{margin:0 0 1rem;padding:0;list-style:none;background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);overflow:hidden}
   .row{display:flex;gap:.75rem;align-items:center;min-height:52px;padding:.7rem 1rem;color:var(--fg);text-decoration:none;
     border-top:1px solid var(--border);overflow-wrap:anywhere}
+  .card .list{box-shadow:none;margin:0;background:none}
+  .card .list .row{padding-left:0;padding-right:0}
   .list>li:first-child>.row,.list>.row:first-child{border-top:0}
   a.row::after{content:"\203A";margin-left:auto;padding-left:.5rem;color:var(--muted);font-size:1.4rem;line-height:1}
   .badge{flex:none;padding:.1rem .5rem;font-size:.8rem;font-weight:700;border-radius:6px;background:var(--tint);color:var(--link)}
