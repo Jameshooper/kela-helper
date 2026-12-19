@@ -159,11 +159,14 @@ def test_select_ignores_unknown_next(tmp_path):
                        blank_for: Callable[[str, str], Path],      # (code, lang) -> blank PDF
                        ocr_text: Callable[[np.ndarray], str] = default_ocr_text,
                        ocr_field: Callable[[np.ndarray], tuple[str, float]] = default_ocr_field,
+                       form_hint: tuple[str, str] | None = None,   # (code, lang) chosen by the user
                        ) -> ReadResult
   ```
 - Rules pinned here:
   - Check widgets: `/FT /Btn` without the pushbutton (bit 17) and radio (bit 16) flags; `on_value` = the `/AP /N` key that is not `/Off`; label = nearest printed line to the right on the same row (within 250 pt), else `nearby_labels`.
   - Identify: search the OCR text of page 1 for `([A-Z]{1,3})\s?(\d{1,3})e?\s+(\d{2}\.\d{2})` and then without the version; first match whose `normalize_code` is in the index wins.
+  - Form hint: when given, use that code and language without guessing; still read the version from the
+    OCR text; if the text names a different indexed code, add the note `"The photo looks like {found}, you chose {chosen}"`.
   - Language: `"en"` if the text has more of {"the","and","application","date"} than of {"ja","tai","hakemus","päiväys"}, else `"fi"`.
   - Rendering blanks: `pdftoppm -r 200 -gray`; point → pixel: `x*200/72`, `(page_height - y)*200/72`.
   - Align: ORB (5000 features), BF Hamming with ratio test 0.75, `findHomography(RANSAC, 5.0)`; return None if fewer than 25 inliers.
@@ -182,6 +185,8 @@ def test_select_ignores_unknown_next(tmp_path):
   - `test_tick_state_detects_tick_and_ignores_empty_box`.
   - `test_read_application_end_to_end_with_fake_ocr` — blank with 2 text fields + 1 checkbox; "photo" = rendered filled copy, rotated 3°; `ocr_text` returns `"XY 1 01.24"`, `ocr_field` returns `("131052-308T", 90)` for any crop with ink and `("", 0)` otherwise; a one-entry `FormIndex` with `XY1`; asserts code, version, ticked checkbox `"on"`, the untouched field `""`, `candidates["personal_id"] == "131052-308T"`.
   - `test_read_application_missing_second_page_is_partial`.
+  - `test_form_hint_skips_recognition` (ocr_text returns no code; hint `("XY1","fi")` → code XY1, fields read) and
+    `test_form_hint_mismatch_is_noted` (ocr_text says `"XY 2 01.24"`, hint XY1 → code XY1 and the note).
   - `test_read_application_unknown_form_falls_back` and `test_read_application_blank_download_fails_falls_back`.
   - `test_load_pages_applies_exif_rotation` — Pillow JPEG with EXIF orientation 6 of a 100×50 (w×h) image loads with shape `(100, 50)` (h, w).
   - `test_real_tesseract_reads_printed_code` (skip without tesseract): render "SV 4  02.23" and check `identify(default_ocr_text(img), ...)`.
@@ -206,12 +211,14 @@ def test_select_ignores_unknown_next(tmp_path):
   @dataclass
   class Job:
       id: str; profile_id: str; keep: bool
+      form_hint: tuple[str, str] | None
       status: str               # "reading" | "done" | "failed"
       error: str; created: float
       files: list[Path]; result: ReadResult | None
   class ScanJobs:
-      def __init__(self, root: Path, run: Callable[[list[Path]], ReadResult], background: bool = True): ...
-      def start(self, profile_id: str, uploads: list[tuple[str, bytes]], keep: bool) -> str   # uuid4 hex
+      def __init__(self, root: Path, run: Callable[[list[Path], tuple[str, str] | None], ReadResult], background: bool = True): ...
+      def start(self, profile_id: str, uploads: list[tuple[str, bytes]], keep: bool,
+                form_hint: tuple[str, str] | None = None) -> str   # uuid4 hex; hint passed to run
       def get(self, job_id: str) -> Job | None      # None for unknown or malformed ids
       def set_profile(self, job_id: str, profile_id: str) -> None
       def discard(self, job_id: str) -> None        # deletes the job folder
@@ -231,15 +238,15 @@ def test_select_ignores_unknown_next(tmp_path):
 
 **Files:**
 - Modify: `kelahelper/app.py` (`create_app(..., reader=None)` param; scan routes; `MAX_CONTENT_LENGTH = 40 * 1024 * 1024`)
-- Modify: `kelahelper/templates/scan.html`; Create: `kelahelper/templates/scan_wait.html`, `kelahelper/templates/application.html` (shared by review and stored view)
+- Modify: `kelahelper/templates/scan.html`, `kelahelper/templates/form_preview.html` (link "Upload a filled copy of this form"); Create: `kelahelper/templates/scan_wait.html`, `kelahelper/templates/application.html` (shared by review and stored view)
 - Modify: `tests/conftest.py` (`make_client(..., reader=None)` passes through)
 - Test: `tests/test_scan_routes.py` (rewrite for the new flow; keep the validation tests)
 
 **Interfaces:**
 - Consumes: `ScanJobs` (Task 4), `ApplicationStore.add` (Task 2), `read_application` (Task 3), `person_picker` (Task 1).
 - Produces routes:
-  - `GET scan` — "Saving to: <label>" + `person_picker(..., next="scan")` behind a "Change" `<details>`; `<input type="file" name="file" multiple accept="application/pdf,image/png,image/jpeg">`; checkbox `keep` (checked); button that on submit is disabled and shows "Reading your file…" with a spinner (small inline script + CSS in the template).
-  - `POST scan` — 1–6 files, each with PDF/PNG/JPEG magic, else 400 with "Please choose PDF, PNG or JPG files (up to 6)."; starts a job for `active_id()`; redirects to `scan/job/<id>`.
+  - `GET scan` — "Saving to: <label>" + `person_picker(..., next="scan")` behind a "Change" `<details>`; `<input type="file" name="file" multiple accept="application/pdf,image/png,image/jpeg">`; optional "Which form is this?" input `name="form"` with a `<datalist>` of every index entry (`"SV 4 – Matkakorvaus"` style values) and a `.seg` Suomi/English `lang` switch, empty by default (placeholder "Recognise it for me"), pre-filled from `scan?form=SV4&lang=fi`; checkbox `keep` (checked); button that on submit is disabled and shows "Reading your file…" with a spinner (small inline script + CSS in the template).
+  - `POST scan` — 1–6 files, each with PDF/PNG/JPEG magic, else 400 with "Please choose PDF, PNG or JPG files (up to 6)."; `form` is optional: its leading code goes through `normalize_code` and must be in the index, else 400 "Unknown form. Pick one from the list or leave it empty."; starts a job for `active_id()` with `form_hint=(code, entry.language_for(lang))` or None; redirects to `scan/job/<id>`.
   - `GET scan/job/<id>` — reading → `scan_wait.html` (`<meta http-equiv="refresh" content="2">`, spinner, "Reading your file… this can take a minute."); failed → wait page with the error and a link back to `scan`; done → `application.html` in review mode; unknown → 404.
   - `POST scan/job/<id>/save` — form: `profile` (must exist), `form_code` (normalised; empty allowed only if no fields), `form_date` (ISO or empty), `v<i>` for text field i, `c<i>` = "on" for ticked check field i, `use_<attr>` + `<attr>` for profile updates. Saves with `ApplicationStore.add(..., originals=job.files if job.keep else None)`, applies profile opt-ins to the chosen person, discards the job, redirects to `../../../applications/<id>`.
   - `POST scan/job/<id>/discard` — discards, redirects to `../../../scan`.
@@ -256,6 +263,7 @@ def test_select_ignores_unknown_next(tmp_path):
   - `test_keep_off_stores_no_original` and `test_keep_on_stores_original_private`.
   - `test_several_large_photos_accepted` — three 5 MB JPEG-magic uploads → 302 (Review Focus 4).
   - `test_seven_files_rejected`, `test_non_image_rejected` (keep existing wording test updated).
+  - `test_chosen_form_is_passed_to_reader` (fake reader records the hint; `form="SV 4 – Matkakorvaus"`, `lang=fi` → `("SV4","fi")`), `test_unknown_chosen_form_rejected`, `test_scan_page_prefills_form_from_query`, and in `tests/test_forms_routes.py` `test_form_page_links_to_upload_filled_copy` (`scan?form=SV4&amp;lang=fi` with `{{ root }}`).
   - `test_unrecognised_form_review_asks_for_form` — reader result with `form_code=None` shows the note and an empty form-code input (Review Focus 3).
   - `test_unknown_job_404`.
 - [ ] **Step 2: Run** `.venv/bin/pytest tests/test_scan_routes.py -v` — Expected: FAIL.

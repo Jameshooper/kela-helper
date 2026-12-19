@@ -82,6 +82,12 @@ Profile; it returns to the page it came from). The tiles stay as they are.
 
 **Upload ("Read an older application").**
 - A line "Saving to: **Anna Virtanen**" with "Change" (the person select inline).
+- "Which form is this?" (optional, added at the user's request after approval): a search box
+  over the forms index (code or name, e.g. "SV 4" or "Matkakorvaus") with a Suomi/English switch;
+  left empty it reads "Recognise it for me". A chosen form is used as-is; if the code printed on the
+  photo is a different form, the review page notes "The photo looks like SV 5, you chose SV 4".
+  Each form's page gets a link "Upload a filled copy of this form" that opens the upload page with
+  that form and language already chosen.
 - File input accepting PDF, JPG and PNG, multiple files allowed (one photo per page, in order).
 - Option "Keep the original file" (default on).
 - Wording replaces "nothing is kept" with what is kept: the values you save, and the original file
@@ -126,7 +132,8 @@ Profile values win for the profile's own fields.
 
 - **Reading pipeline** (`kelahelper/reader.py`, new; `scan.py` stays for profile candidates):
   1. Pages: PDFs render with `pdftoppm` at 200 dpi; images load as-is (EXIF rotation applied).
-  2. Identify: OCR the top part of page 1 and match `<letters> <digits>` codes against the forms
+  2. Identify (skipped when the user chose the form; then only the version is read and a
+     differing printed code is noted): OCR the top part of page 1 and match `<letters> <digits>` codes against the forms
      index (also try the existing code regex); read the version (`MM.YY`) next to it.
   3. Blank: `cached_blank(entry, lang)`; language guessed from OCR (Finnish if unsure).
   4. Align each photo page to the blank page image with OpenCV (ORB features, RANSAC homography,
