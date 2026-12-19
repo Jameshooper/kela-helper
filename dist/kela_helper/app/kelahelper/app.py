@@ -66,6 +66,11 @@ def create_app(
         """Relative redirect target, so it works under the HA ingress path prefix."""
         return "../" * (request.path.count("/") - 1) + target
 
+    @app.context_processor
+    def link_root():
+        """root: relative way back to the app root, so template links work at any depth and under the HA ingress prefix."""
+        return {"root": "../" * (request.path.count("/") - 1)}
+
     @app.before_request
     def gate():
         if request.endpoint in open_endpoints:

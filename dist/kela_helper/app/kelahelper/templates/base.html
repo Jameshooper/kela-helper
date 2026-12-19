@@ -1,5 +1,4 @@
-{% from "_icons.html" import icon %}{#- root: relative way back to the app root, so links work at any depth and under the HA ingress prefix -#}
-{% set root = "../" * (request.path.count("/") - 1) %}<!doctype html>
+{% from "_icons.html" import icon %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -97,7 +96,7 @@
     padding-bottom:env(safe-area-inset-bottom)}
   .nav a{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:56px;
     font-size:.75rem;font-weight:600;color:var(--muted);text-decoration:none}
-  .nav a[aria-current=page]{color:var(--accent)}
+  .nav a[aria-current=page]{color:var(--link)}
   @media (min-width:700px){
     .topbar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:1.5rem;padding:0 1.25rem;
       background:var(--surface);border-bottom:1px solid var(--border)}
@@ -113,9 +112,9 @@
 <body>
 {% block nav %}<header class="topbar"><span class="brand">Kela helper</span>
 <nav class="nav" aria-label="Main">
-  <a href="{{ root or "./" }}"{% if active == "home" %} aria-current="page"{% endif %}>{{ icon("home") }}<span>Home</span></a>
-  <a href="{{ root }}forms"{% if active == "forms" %} aria-current="page"{% endif %}>{{ icon("forms") }}<span>Forms</span></a>
-  <a href="{{ root }}profile"{% if active == "profile" %} aria-current="page"{% endif %}>{{ icon("profile") }}<span>Profile</span></a>
+  <a href="{{ root or "./" }}"{% if nav_page == "home" %} aria-current="page"{% endif %}>{{ icon("home") }}<span>Home</span></a>
+  <a href="{{ root }}forms"{% if nav_page == "forms" %} aria-current="page"{% endif %}>{{ icon("forms") }}<span>Forms</span></a>
+  <a href="{{ root }}profile"{% if nav_page == "profile" %} aria-current="page"{% endif %}>{{ icon("profile") }}<span>Profile</span></a>
 </nav></header>{% endblock %}
 <main>
 <h1>{% block heading %}Kela helper{% endblock %}</h1>

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
-{% set active = "forms" %}
+{% set nav_page = "forms" %}
 {% from "_icons.html" import icon %}
 {% block heading %}<span class="badge">{{ entry.code }}</span> {{ entry.title(lang) }}{% endblock %}
 {% block body %}
 {% if error %}<p class="error">{{ error }}</p>
-<a class="btn" href="../forms">Back to search</a>
+<a class="btn" href="{{ root }}forms">Back to search</a>
 {% else %}
 <p class="muted">Language: {{ 'English' if lang == 'en' else 'Suomi' }}
 {% if entry.has_en %}· <a href="?lang={{ 'fi' if lang == 'en' else 'en' }}">{{ 'Suomeksi' if lang == 'en' else 'In English' }}</a>{% endif %}</p>
@@ -13,7 +13,7 @@
   {% for r in rows %}
   <li><div class="row">
     {% if r.has_value %}<span class="ok">{{ icon("check") }}</span><span>{{ r.label }}<br><span class="ok">will fill</span></span>
-    {% else %}<span class="muted">{{ icon("profile") }}</span><span>{{ r.label }}<br><span class="muted">empty in profile, <a href="../profile">add it on the Profile page</a></span></span>{% endif %}
+    {% else %}<span class="muted">{{ icon("profile") }}</span><span>{{ r.label }}<br><span class="muted">empty in profile, <a href="{{ root }}profile">add it on the Profile page</a></span></span>{% endif %}
   </div></li>
   {% else %}<li><div class="row muted">No personal-detail fields recognised on this form.</div></li>
   {% endfor %}

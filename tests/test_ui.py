@@ -79,3 +79,30 @@ def test_pin_pages_keep_errors_visible_in_new_style(tmp_path):
     client, _ = make_client(tmp_path, unlocked=False)
     html = client.post("unlock", data={"pin": "000000"}).get_data(as_text=True)
     assert 'class="warn"' in html and "Wrong PIN" in html and "btn btn-primary" in html
+
+
+def test_profile_page_with_two_profiles_selects_and_deletes_the_active_one(tmp_path):
+    from kelahelper.profiles import ProfileStore
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Alex"})
+    pid = next(i for i, l in ProfileStore(tmp_path / "data").list() if l == "Alex")
+    client.post("profiles/select", data={"id": pid})
+    html = client.get("profile").get_data(as_text=True)
+    assert f'<option value="{pid}" selected>Alex</option>' in html
+    assert f'action="profiles/{pid}/delete"' in html
+
+
+def test_fill_error_page_links_back_to_search_from_its_depth(tmp_path):
+    def broken(url, dest):
+        raise OSError("timed out")
+    client, _ = make_client(tmp_path, fetch=broken)
+    r = client.post("forms/SV4/fill", data={"lang": "fi"})
+    html = r.get_data(as_text=True)
+    assert r.status_code == 502
+    assert 'href="../../forms"' in html and 'href="../forms"' not in html
+
+
+def test_current_menu_label_uses_the_readable_link_colour(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms").get_data(as_text=True)
+    assert ".nav a[aria-current=page]{color:var(--link)}" in html
