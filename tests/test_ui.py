@@ -66,3 +66,16 @@ def test_profile_fields_grouped_and_save_is_sticky(tmp_path):
     groups = re.findall(r'class="group-title">([^<]+)<', html)
     assert groups == ["Name and ID", "Contact", "Bank"]
     assert re.search(r'class="sticky-actions">\s*<button[^>]*class="btn btn-primary"', html)
+
+
+def test_each_page_has_one_primary_action(tmp_path):
+    client, _ = make_client(tmp_path)
+    for p in ["scan", "mcp-token", "travel"]:
+        html = client.get(p).get_data(as_text=True)
+        assert html.count("btn btn-primary") == 1, p
+
+
+def test_pin_pages_keep_errors_visible_in_new_style(tmp_path):
+    client, _ = make_client(tmp_path, unlocked=False)
+    html = client.post("unlock", data={"pin": "000000"}).get_data(as_text=True)
+    assert 'class="warn"' in html and "Wrong PIN" in html and "btn btn-primary" in html

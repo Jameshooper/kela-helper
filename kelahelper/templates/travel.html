@@ -2,7 +2,7 @@
 {% block heading %}Travel and taxi{% endblock %}
 {% block body %}
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
-<form method="post">
+<form method="post" class="card">
   <label for="mode">How are you travelling?</label>
   <select id="mode" name="mode"><option value="taxi">Taxi (Kela taxi)</option><option value="own_car" selected>Own car</option><option value="public">Public transport</option></select>
   <label for="provider">Where is the treatment?</label>
@@ -12,6 +12,6 @@
   <label class="check"><input type="checkbox" name="treatment_kela_reimbursable" checked> The treatment is reimbursed by Kela (private healthcare)</label>
   <label class="check"><input type="checkbox" name="provider_orders_single_trip"> The healthcare provider orders this single taxi trip</label>
   <label class="check"><input type="checkbox" name="after_the_fact"> The trip has already happened</label>
-  <button type="submit">Show me what to do</button>
+  <button type="submit" class="btn btn-primary">Show me what to do</button>
 </form>
 {% endblock %}
