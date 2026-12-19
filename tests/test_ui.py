@@ -58,3 +58,11 @@ def test_links_on_a_form_page_climb_back_to_the_app_root(tmp_path):
     nav = re.search(r'<nav class="nav".*?</nav>', html, re.S).group(0)
     assert re.findall(r'href="([^"]+)"', nav) == ["../", "../forms", "../profile"]
     assert 'href="../manifest.webmanifest"' in html and 'href="../static/icon-192.png"' in html
+
+
+def test_profile_fields_grouped_and_save_is_sticky(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("profile").get_data(as_text=True)
+    groups = re.findall(r'class="group-title">([^<]+)<', html)
+    assert groups == ["Name and ID", "Contact", "Bank"]
+    assert re.search(r'class="sticky-actions">\s*<button[^>]*class="btn btn-primary"', html)
