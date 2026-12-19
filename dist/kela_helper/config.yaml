@@ -1,7 +1,7 @@
 name: Kela Helper
 version: "0.1.0"
 slug: kela_helper
-description: Prepares Kela applications (travel reimbursement and Kela taxi). You always submit them yourself in OmaKela.
+description: Prepares Kela applications. You always submit them yourself in OmaKela.
 arch:
   - aarch64
   - amd64

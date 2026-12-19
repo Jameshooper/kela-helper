@@ -161,3 +161,12 @@ def test_filled_pdfs_are_private_and_old_ones_removed(tmp_path: Path, blank_form
     files = list(filled.glob("SV4-*.pdf"))
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
     assert stat.S_IMODE(filled.stat().st_mode) == 0o700
+
+
+def test_travel_and_taxi_not_linked_and_profile_named_profile(tmp_path):
+    client, _ = make_client(tmp_path)
+    home = client.get("/").get_data(as_text=True)
+    assert 'href="travel"' not in home and "Travel and taxi" not in home
+    assert "Your details" not in home and '<a href="profile">Profile</a>' in home
+    profile = client.get("profile").get_data(as_text=True)
+    assert "<h1>Profile</h1>" in profile and "Your details" not in profile
