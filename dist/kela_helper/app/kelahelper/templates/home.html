@@ -1,14 +1,20 @@
 {% extends "base.html" %}
+{% set active = "home" %}
+{% from "_icons.html" import icon %}
 {% block body %}
-<p>Prepare Kela applications here. You always submit them yourself in OmaKela.</p>
-<ul>
-  <li><a href="forms">Find and fill any Kela form</a></li>
-  <li><a href="scan">Read an older application</a></li>
-  <li><a href="mcp-token">Connect Claude</a></li>
-  <li><a href="profile">Profile</a></li>
-</ul>
+<p class="muted">Prepare Kela applications here. You always submit them yourself in OmaKela.</p>
 {% if due %}
-<h2>Coming up</h2>
-<ul>{% for r in due %}<li>{{ r.benefit_id }}: claim by {{ r.deadline.isoformat() }}</li>{% endfor %}</ul>
+<section class="card">
+  <p class="group-title">Coming up</p>
+  <ul class="list">
+  {% for r in due %}<li><div class="row"><span class="badge-icon">{{ icon("calendar") }}</span><span>{{ r.benefit_id|upper }}: claim by <strong>{{ r.deadline.isoformat() }}</strong></span></div></li>{% endfor %}
+  </ul>
+</section>
 {% endif %}
+<div class="tiles">
+  <a class="tile" href="forms"><span class="badge-icon">{{ icon("forms") }}</span><span><span class="tile-title">Find a form</span><span class="tile-text">Search Kela's forms and fill in your details</span></span></a>
+  <a class="tile" href="scan"><span class="badge-icon">{{ icon("scan") }}</span><span><span class="tile-title">Read an older application</span><span class="tile-text">Copy your details from an earlier PDF or photo</span></span></a>
+  <a class="tile" href="profile"><span class="badge-icon">{{ icon("profile") }}</span><span><span class="tile-title">Profile</span><span class="tile-text">Name, ID and bank account used to pre-fill forms</span></span></a>
+  <a class="tile" href="mcp-token"><span class="badge-icon">{{ icon("link") }}</span><span><span class="tile-title">Connect Claude</span><span class="tile-text">Let Claude find and prepare forms</span></span></a>
+</div>
 {% endblock %}

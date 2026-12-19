@@ -3,9 +3,9 @@
 {% block heading %}Enter PIN{% endblock %}
 {% block body %}
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
-<form method="post">
+<form method="post" class="card">
   <label for="pin">PIN</label>
   <input type="password" id="pin" name="pin" inputmode="numeric" autocomplete="current-password" autofocus>
-  <button type="submit">Open</button>
+  <button type="submit" class="btn btn-primary">Open</button>
 </form>
 {% endblock %}
