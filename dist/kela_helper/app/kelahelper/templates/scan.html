@@ -1,23 +1,23 @@
 {% extends "base.html" %}
 {% block heading %}Read an older application{% endblock %}
 {% block body %}
-<p>Upload an earlier Kela application (PDF, or a photo) to copy your details from it into <strong>{{ who }}</strong>. The file is read and thrown away, nothing is kept.</p>
+<p class="muted">Upload an earlier Kela application (PDF, or a photo) to copy your details from it into <strong>{{ who }}</strong>. The file is read and thrown away, nothing is kept.</p>
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
-<form method="post" action="scan" enctype="multipart/form-data">
+<form method="post" action="scan" enctype="multipart/form-data" class="card">
   <input type="file" name="file" accept="application/pdf,image/png,image/jpeg" required>
-  <button>Read it</button>
+  <button class="btn{% if found is none %} btn-primary{% endif %}">Read it</button>
 </form>
 {% if found is not none %}
   {% if found %}
   <h2>Found</h2>
-  <p>Tick what to copy into the profile. Check each value against the original.</p>
-  <form method="post" action="scan/apply">
+  <p class="muted">Tick what to copy into the profile. Check each value against the original.</p>
+  <form method="post" action="scan/apply" class="card">
     {% for attr, label, value in found %}
     <label class="check"><input type="checkbox" name="use_{{ attr }}" checked> {{ label }}: <strong>{{ value }}</strong></label>
     <input type="hidden" name="{{ attr }}" value="{{ value }}">
     {% endfor %}
-    <button>Save to profile</button>
+    <button class="btn btn-primary">Save to profile</button>
   </form>
-  {% else %}<p>Nothing recognisable found. Photos need to be sharp and straight on.</p>{% endif %}
+  {% else %}<div class="note"><p>Nothing recognisable found. Photos need to be sharp and straight on.</p></div>{% endif %}
 {% endif %}
 {% endblock %}

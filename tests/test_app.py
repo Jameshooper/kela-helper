@@ -167,6 +167,6 @@ def test_travel_and_taxi_not_linked_and_profile_named_profile(tmp_path):
     client, _ = make_client(tmp_path)
     home = client.get("/").get_data(as_text=True)
     assert 'href="travel"' not in home and "Travel and taxi" not in home
-    assert "Your details" not in home and '<a href="profile">Profile</a>' in home
+    assert "Your details" not in home and '<span class="tile-title">Profile</span>' in home
     profile = client.get("profile").get_data(as_text=True)
     assert "<h1>Profile</h1>" in profile and "Your details" not in profile

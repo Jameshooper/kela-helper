@@ -3,16 +3,16 @@
 {% block body %}
 {% if stale %}<p class="warn">These rules were last checked {{ playbook.last_checked.isoformat() }}. Please verify against kela.fi before relying on them.</p>{% endif %}
 {% if warning %}<p class="warn">{{ warning }}</p>{% endif %}
-<ol>{% for s in steps %}<li>{{ s }}</li>{% endfor %}</ol>
-{% if advice.notes and advice.route != "not_reimbursed" %}<ul>{% for n in advice.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
-{% if download_name %}<p><a href="download/{{ download_name }}">Download the pre-filled SV 4</a></p>{% endif %}
+<ol class="card pad-list">{% for s in steps %}<li>{{ s }}</li>{% endfor %}</ol>
+{% if advice.notes and advice.route != "not_reimbursed" %}<ul class="note pad-list">{% for n in advice.notes %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+{% if download_name %}<p><a class="btn btn-primary" href="download/{{ download_name }}">Download the pre-filled SV 4</a></p>{% endif %}
 {% if advice.route in ("claim_omakela", "claim_form_sv4") %}
-<form method="post" action="track">
+<form method="post" action="track" class="card">
   <input type="hidden" name="benefit_id" value="sv4">
   <label for="paid_on">Date of the trip</label><input type="text" id="paid_on" name="paid_on" placeholder="2026-12-19">
-  <button type="submit">Remind me of the six-month deadline</button>
+  <button type="submit" class="btn">Remind me of the six-month deadline</button>
 </form>
 {% endif %}
 <h2>Sources (checked {{ playbook.last_checked.isoformat() }})</h2>
-<ul>{% for u in playbook.source_urls %}<li><a href="{{ u }}">{{ u }}</a></li>{% endfor %}</ul>
+<ul class="muted">{% for u in playbook.source_urls %}<li><a href="{{ u }}">{{ u }}</a></li>{% endfor %}</ul>
 {% endblock %}

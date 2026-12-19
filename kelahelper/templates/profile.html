@@ -1,22 +1,39 @@
 {% extends "base.html" %}
+{% set nav_page = "profile" %}
 {% block heading %}Profile{% endblock %}
 {% block body %}
-<form method="post" action="profiles/select">
-  <label for="pid">Profile</label>
-  <select id="pid" name="id" onchange="this.form.submit()">{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-  <noscript><button>Switch</button></noscript>
-</form>
-<form method="post" action="profiles/new"><input type="text" name="label" placeholder="New profile name, e.g. Alex"><button>Add profile</button></form>
-{% if profiles|length > 1 %}<form method="post" action="profiles/{{ active }}/delete" onsubmit="return confirm('Delete this profile and its details?')"><button>Delete this profile</button></form>{% endif %}
-<p>Stored only on this server. Used to pre-fill Kela forms.</p>
+<section class="card">
+  <form method="post" action="profiles/select">
+    <label for="pid">Person</label>
+    <select id="pid" name="id" onchange="this.form.submit()">{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <noscript><button class="btn">Switch</button></noscript>
+  </form>
+  <form method="post" action="profiles/new" class="inline">
+    <input type="text" name="label" placeholder="New profile name, e.g. Alex" aria-label="New profile name">
+    <button class="btn">Add</button>
+  </form>
+  {% if profiles|length > 1 %}<form method="post" action="profiles/{{ active }}/delete" onsubmit="return confirm('Delete this profile and its details?')"><button class="btn btn-quiet">Delete this profile</button></form>{% endif %}
+</section>
+<p class="muted">Stored only on this server. Used to pre-fill Kela forms.</p>
 <form method="post">
-  <label for="first_name">First name</label><input type="text" id="first_name" name="first_name" value="{{ p.first_name }}">
-  <label for="last_name">Last name</label><input type="text" id="last_name" name="last_name" value="{{ p.last_name }}">
-  <label for="personal_id">Personal identity code</label><input type="text" id="personal_id" name="personal_id" value="{{ p.personal_id }}">
-  <label for="phone">Phone</label><input type="text" id="phone" name="phone" value="{{ p.phone }}">
-  <label for="email">E-mail</label><input type="text" id="email" name="email" value="{{ p.email }}">
-  <label for="iban">Bank account (IBAN)</label><input type="text" id="iban" name="iban" value="{{ p.iban }}">
-  <label for="address">Address</label><input type="text" id="address" name="address" value="{{ p.address }}">
-  <button type="submit">Save</button>
+  <section class="card">
+    <p class="group-title">Name and ID</p>
+    <label for="first_name">First name</label><input type="text" id="first_name" name="first_name" value="{{ p.first_name }}" autocomplete="given-name">
+    <label for="last_name">Last name</label><input type="text" id="last_name" name="last_name" value="{{ p.last_name }}" autocomplete="family-name">
+    <label for="personal_id">Personal identity code</label><input type="text" id="personal_id" name="personal_id" value="{{ p.personal_id }}" autocomplete="off" autocapitalize="characters">
+  </section>
+  <section class="card">
+    <p class="group-title">Contact</p>
+    <label for="phone">Phone</label><input type="text" id="phone" name="phone" value="{{ p.phone }}" inputmode="tel" autocomplete="tel">
+    <label for="email">E-mail</label><input type="text" id="email" name="email" value="{{ p.email }}" inputmode="email" autocomplete="email" autocapitalize="off">
+    <label for="address">Address</label><input type="text" id="address" name="address" value="{{ p.address }}" autocomplete="street-address">
+  </section>
+  <section class="card">
+    <p class="group-title">Bank</p>
+    <label for="iban">Bank account (IBAN)</label><input type="text" id="iban" name="iban" value="{{ p.iban }}" autocomplete="off" autocapitalize="characters">
+  </section>
+  <div class="sticky-actions">
+    <button type="submit" class="btn btn-primary">Save</button>
+  </div>
 </form>
 {% endblock %}

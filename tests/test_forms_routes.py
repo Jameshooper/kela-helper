@@ -107,3 +107,11 @@ def test_no_match_on_a_code_offers_the_code_on_kela(tmp_path):
     client, _ = make_client(tmp_path)
     html = client.get("forms?q=ZZ+99").get_data(as_text=True)
     assert 'href="forms/ZZ99?lang=fi"' in html
+
+
+def test_preview_marks_filled_and_empty_rows(tmp_path):
+    client, _ = make_client(tmp_path, fetch=fetcher([]))
+    save_id(client)
+    html = client.get("forms/SV4").get_data(as_text=True)
+    assert 'class="ok"' in html and "will fill" in html
+    assert 'class="btn btn-primary"' in html and "Fill and download" in html
