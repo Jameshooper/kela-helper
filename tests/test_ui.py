@@ -35,3 +35,26 @@ def test_home_shows_four_task_tiles(tmp_path):
     html = client.get("/").get_data(as_text=True)
     tiles = re.findall(r'<a class="tile" href="([^"]+)"', html)
     assert tiles == ["forms", "scan", "profile", "mcp-token"]
+
+
+def test_search_results_are_rows_with_code_badges(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms?q=matkakorvaus").get_data(as_text=True)
+    assert re.search(r'<a class="row" href="forms/SV4\?lang=fi">\s*<span class="badge">SV4</span>', html)
+    assert 'class="seg"' in html
+
+
+def test_no_match_message_is_a_note(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms?q=seepra").get_data(as_text=True)
+    assert re.search(r'class="note"[^>]*>\s*<p>No match', html)
+
+
+def test_links_on_a_form_page_climb_back_to_the_app_root(tmp_path):
+    # forms/SV4 is one folder deep: relative links must start with ../ to reach Home, Forms, Profile.
+    from test_forms_routes import fetcher
+    client, _ = make_client(tmp_path, fetch=fetcher([]))
+    html = client.get("forms/SV4").get_data(as_text=True)
+    nav = re.search(r'<nav class="nav".*?</nav>', html, re.S).group(0)
+    assert re.findall(r'href="([^"]+)"', nav) == ["../", "../forms", "../profile"]
+    assert 'href="../manifest.webmanifest"' in html and 'href="../static/icon-192.png"' in html

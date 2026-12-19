@@ -1,11 +1,12 @@
-{% from "_icons.html" import icon %}<!doctype html>
+{% from "_icons.html" import icon %}{#- root: relative way back to the app root, so links work at any depth and under the HA ingress prefix -#}
+{% set root = "../" * (request.path.count("/") - 1) %}<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Kela helper</title>
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="static/icon-192.png">
+<link rel="manifest" href="{{ root }}manifest.webmanifest">
+<link rel="apple-touch-icon" href="{{ root }}static/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Kela">
 <meta name="color-scheme" content="light dark">
@@ -83,6 +84,7 @@
     background:linear-gradient(to bottom,transparent,var(--bg) 35%)}
   .sticky-actions>.btn,.sticky-actions>button{width:100%;margin-top:0}
   @media (max-width:699px){form .btn-primary{width:100%}}
+  form .inline>.btn{width:auto}
   table{width:100%;border-collapse:collapse}
   /* Navigation: bar at the bottom on phones, top bar on wider screens */
   .brand{display:none}
@@ -106,9 +108,9 @@
 <body>
 {% block nav %}<header class="topbar"><span class="brand">Kela helper</span>
 <nav class="nav" aria-label="Main">
-  <a href="./"{% if active == "home" %} aria-current="page"{% endif %}>{{ icon("home") }}<span>Home</span></a>
-  <a href="forms"{% if active == "forms" %} aria-current="page"{% endif %}>{{ icon("forms") }}<span>Forms</span></a>
-  <a href="profile"{% if active == "profile" %} aria-current="page"{% endif %}>{{ icon("profile") }}<span>Profile</span></a>
+  <a href="{{ root or "./" }}"{% if active == "home" %} aria-current="page"{% endif %}>{{ icon("home") }}<span>Home</span></a>
+  <a href="{{ root }}forms"{% if active == "forms" %} aria-current="page"{% endif %}>{{ icon("forms") }}<span>Forms</span></a>
+  <a href="{{ root }}profile"{% if active == "profile" %} aria-current="page"{% endif %}>{{ icon("profile") }}<span>Profile</span></a>
 </nav></header>{% endblock %}
 <main>
 <h1>{% block heading %}Kela helper{% endblock %}</h1>

@@ -2,20 +2,28 @@
 {% set active = "forms" %}
 {% block heading %}Find a Kela form{% endblock %}
 {% block body %}
-<form method="get" action="forms">
-  <input name="q" value="{{ q }}" placeholder="Form name or code, e.g. SV 4 or matkakorvaus" autofocus>
-  <label><input type="radio" name="lang" value="fi" {% if lang == 'fi' %}checked{% endif %}> Suomi</label>
-  <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %}> English</label>
-  <button>Search</button>
+<form method="get" action="forms" class="card">
+  <div class="inline">
+    <input type="search" name="q" value="{{ q }}" placeholder="Name or code, e.g. SV 4 or matkakorvaus" aria-label="Form name or code" autofocus>
+    <button class="btn btn-primary">Search</button>
+  </div>
+  <div class="seg" role="radiogroup" aria-label="Language">
+    <label><input type="radio" name="lang" value="fi" {% if lang == 'fi' %}checked{% endif %} onchange="this.form.submit()"><span>Suomi</span></label>
+    <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %} onchange="this.form.submit()"><span>English</span></label>
+  </div>
 </form>
 {% if q and not results %}
-  {% if code %}<p>{{ code }} is not in my list. <a href="forms/{{ code }}?lang={{ lang }}">Try {{ code }} directly on Kela</a>.</p>
-  {% else %}<p>No match in my list of {{ count }} forms. Find the form's code (for example SV 4) on <a href="{{ 'https://www.kela.fi/forms' if lang == 'en' else 'https://www.kela.fi/lomakkeet' }}" target="_blank" rel="noopener">Kela's forms page</a>, then search for the code here.</p>{% endif %}
+  {% if code %}<div class="note"><p>{{ code }} is not in my list. <a href="forms/{{ code }}?lang={{ lang }}">Try {{ code }} directly on Kela</a>.</p></div>
+  {% else %}<div class="note"><p>No match in my list of {{ count }} forms. Find the form's code (for example SV 4) on <a href="{{ 'https://www.kela.fi/forms' if lang == 'en' else 'https://www.kela.fi/lomakkeet' }}" target="_blank" rel="noopener">Kela's forms page</a>, then search for the code here.</p></div>{% endif %}
+{% elif not q %}
+<p class="muted">Search by name, in Finnish or English, or by the form's code.</p>
 {% endif %}
-<ul>
+{% if results %}
+<ul class="list">
 {% for f in results %}
-  <li><a href="forms/{{ f.code }}?lang={{ lang }}">{{ f.code }}</a> {{ f.title(lang) }}
-    {% if lang == 'en' and not f.has_en %}<em>(only in Finnish)</em>{% endif %}</li>
+  <li><a class="row" href="forms/{{ f.code }}?lang={{ lang }}">
+    <span class="badge">{{ f.code }}</span><span>{{ f.title(lang) }}{% if lang == 'en' and not f.has_en %} <span class="muted">(only in Finnish)</span>{% endif %}</span></a></li>
 {% endfor %}
 </ul>
+{% endif %}
 {% endblock %}

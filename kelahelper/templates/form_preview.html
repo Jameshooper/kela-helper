@@ -1,20 +1,24 @@
 {% extends "base.html" %}
 {% set active = "forms" %}
-{% block heading %}{{ entry.code }} {{ entry.title(lang) }}{% endblock %}
+{% from "_icons.html" import icon %}
+{% block heading %}<span class="badge">{{ entry.code }}</span> {{ entry.title(lang) }}{% endblock %}
 {% block body %}
 {% if error %}<p class="error">{{ error }}</p>
+<a class="btn" href="../forms">Back to search</a>
 {% else %}
-<p>Language: {{ 'English' if lang == 'en' else 'Suomi' }}
+<p class="muted">Language: {{ 'English' if lang == 'en' else 'Suomi' }}
 {% if entry.has_en %}· <a href="?lang={{ 'fi' if lang == 'en' else 'en' }}">{{ 'Suomeksi' if lang == 'en' else 'In English' }}</a>{% endif %}</p>
 <p>Check these guesses before filling. Anything not listed is left blank for you.</p>
-<table>
-  <tr><th>Printed label</th><th>Profile value</th><th></th></tr>
+<ul class="list">
   {% for r in rows %}
-  <tr><td>{{ r.label }}</td><td>{{ r.attr }}</td><td>{{ 'will fill' if r.has_value else 'empty in profile, add it on the Profile page' }}</td></tr>
-  {% else %}<tr><td colspan="3">No personal-detail fields recognised on this form.</td></tr>
+  <li><div class="row">
+    {% if r.has_value %}<span class="ok">{{ icon("check") }}</span><span>{{ r.label }}<br><span class="ok">will fill</span></span>
+    {% else %}<span class="muted">{{ icon("profile") }}</span><span>{{ r.label }}<br><span class="muted">empty in profile, <a href="../profile">add it on the Profile page</a></span></span>{% endif %}
+  </div></li>
+  {% else %}<li><div class="row muted">No personal-detail fields recognised on this form.</div></li>
   {% endfor %}
-</table>
-<p>{{ other }} other field(s) are left for you to fill in.</p>
-<form method="post" action="{{ entry.code }}/fill"><input type="hidden" name="lang" value="{{ lang }}"><button>Fill and download</button></form>
+</ul>
+<p class="muted">{{ other }} other field(s) are left for you to fill in.</p>
+<form method="post" action="{{ entry.code }}/fill"><input type="hidden" name="lang" value="{{ lang }}"><button class="btn btn-primary">Fill and download</button></form>
 {% endif %}
 {% endblock %}
