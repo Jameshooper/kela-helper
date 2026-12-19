@@ -92,3 +92,18 @@ def test_download_failure_shows_message_not_500(tmp_path):
     client, _ = make_client(tmp_path, fetch=bad)
     r = client.get("forms/SV4")
     assert r.status_code == 502 and "Could not download" in r.get_data(as_text=True)
+
+
+def test_no_match_on_words_points_to_kela_list_not_a_broken_link(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms?q=taxi&lang=en").get_data(as_text=True)
+    assert 'href="forms/taxi' not in html
+    assert "https://www.kela.fi/forms" in html
+    html = client.get("forms?q=lapsilis%C3%A4").get_data(as_text=True)
+    assert "https://www.kela.fi/lomakkeet" in html
+
+
+def test_no_match_on_a_code_offers_the_code_on_kela(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("forms?q=ZZ+99").get_data(as_text=True)
+    assert 'href="forms/ZZ99?lang=fi"' in html

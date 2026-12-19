@@ -7,7 +7,10 @@
   <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %}> English</label>
   <button>Search</button>
 </form>
-{% if q and not results %}<p>No match in my list. If you know the code, try <a href="forms/{{ q|replace(' ', '') }}?lang={{ lang }}">{{ q }}</a> directly on Kela.</p>{% endif %}
+{% if q and not results %}
+  {% if code %}<p>{{ code }} is not in my list. <a href="forms/{{ code }}?lang={{ lang }}">Try {{ code }} directly on Kela</a>.</p>
+  {% else %}<p>No match in my list of {{ count }} forms. Find the form's code (for example SV 4) on <a href="{{ 'https://www.kela.fi/forms' if lang == 'en' else 'https://www.kela.fi/lomakkeet' }}" target="_blank" rel="noopener">Kela's forms page</a>, then search for the code here.</p>{% endif %}
+{% endif %}
 <ul>
 {% for f in results %}
   <li><a href="forms/{{ f.code }}?lang={{ lang }}">{{ f.code }}</a> {{ f.title(lang) }}
