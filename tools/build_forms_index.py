@@ -12,6 +12,7 @@ Forms already in the index are kept even if no page links to them now.
 from __future__ import annotations
 
 import argparse
+import http.client
 import io
 import json
 import re
@@ -43,7 +44,7 @@ def get(url: str, tries: int = 3) -> bytes | None:
             if e.code == 404:
                 return None
             time.sleep(2 * (i + 1))
-        except (urllib.error.URLError, TimeoutError):
+        except (urllib.error.URLError, http.client.HTTPException, OSError):
             time.sleep(2 * (i + 1))
     return None
 
