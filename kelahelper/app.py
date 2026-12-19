@@ -239,7 +239,8 @@ def create_app(
     def forms_search():
         lang = lang_arg(request.args.get("lang"))
         q = request.args.get("q", "").strip()
-        return render_template("forms.html", q=q, lang=lang, results=form_index.search(q, lang) if q else [])
+        results = form_index.search(q, lang) if q else []
+        return render_template("forms.html", q=q, lang=lang, results=results, code=normalize_code(q) if q else None, count=len(form_index.forms))
 
     def form_context(code: str, lang: str):
         entry = entry_for(code)
