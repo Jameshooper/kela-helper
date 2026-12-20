@@ -126,3 +126,63 @@ def test_form_page_links_to_upload_filled_copy(tmp_path, blank_form):
     client, _ = make_client(tmp_path, fetch=fetch)
     html = client.get("forms/SV4?lang=fi").get_data(as_text=True)
     assert 'href="../scan?form=SV4&amp;lang=fi"' in html and "Upload a filled copy of this form" in html
+
+
+def _fixture_fetch(tmp_path):
+    from formfixtures import blank_pdf
+    src = blank_pdf(tmp_path / "fixture.pdf")
+
+    def fetch(url, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(src, dest)
+    return fetch
+
+
+def _store_previous(tmp_path, pid="me"):
+    from kelahelper.applications import ApplicationStore, Field
+    d = tmp_path / "data"
+    ApplicationStore(d / "applications.db", d / "originals").add(pid, "SV4", "01.24", "fi", "2026-03-03", [
+        Field("TX 101", "Henkilötunnus", "text", 1, "131052-308T"),
+        Field("TX 103", "Päiväys", "text", 1, "3.3.2026"),
+        Field("CB 101|/Yes", "Haen ensimmäistä kertaa", "check", 1, "on"),
+        Field("CB 102|/Yes", "Haen jatkoa", "check", 1, ""),
+    ], "2026-12-19T10:00:00")
+
+
+def _filled(client, tmp_path, **data):
+    r = client.post("forms/SV4/fill", data={"lang": "fi", **data})
+    out = tmp_path / "o.pdf"
+    out.write_bytes(client.get(r.headers["Location"].replace("../..", "")).data)
+    return {k: v.get("/V") for k, v in (PdfReader(out).get_fields() or {}).items()}
+
+
+def test_preview_mentions_previous_application(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    _store_previous(tmp_path)
+    html = client.get("forms/SV4").get_data(as_text=True)
+    assert "Also using your SV 4 of 3 Mar 2026 (2 answers, 1 ticks)" in html
+    assert 'name="use_previous"' in html and 'form="fill"' in html and 'id="fill"' in html
+
+
+def test_fill_uses_previous_answers_when_ticked(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    save_id(client)
+    _store_previous(tmp_path)
+    v = _filled(client, tmp_path, use_previous="on")
+    assert v["TX 103"] == "3.3.2026" and v["CB 101"] == "/Yes" and v.get("CB 102") in (None, "/Off")
+    assert v["TX 101"] == "010190-123A"  # the profile wins over the old answer
+
+
+def test_fill_ignores_previous_when_unticked(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    _store_previous(tmp_path)
+    v = _filled(client, tmp_path)
+    assert not v.get("TX 103") and v.get("CB 101") in (None, "/Off")
+
+
+def test_previous_of_other_person_not_used(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    _store_previous(tmp_path, pid="anna")
+    assert "Also using" not in client.get("forms/SV4").get_data(as_text=True)
+    v = _filled(client, tmp_path, use_previous="on")
+    assert not v.get("TX 103")

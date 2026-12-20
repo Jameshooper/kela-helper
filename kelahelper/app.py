@@ -16,7 +16,7 @@ from kelahelper.auth import pin_is_set, session_secret, set_pin, verify_pin
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
 from kelahelper.applications import ApplicationStore, Field
-from kelahelper.autolabel import guess_fields
+from kelahelper.autolabel import form_widgets, guess_fields
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
 from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
 from kelahelper.pdffill import fill_form
@@ -287,7 +287,32 @@ def create_app(
             for g in guesses if g.attr
         ]
         other = len(guesses) - len(rows)
-        return render_template("form_preview.html", entry=entry, lang=lang, error=None, rows=rows, other=other)
+        prev = store.latest_for(active_id(), entry.code)
+        previous = None
+        if prev:
+            previous = {"code": display_code(prev.form_code), "date": prev.form_date,
+                        "answers": sum(1 for f in prev.fields if f.kind == "text" and f.value),
+                        "ticks": sum(1 for f in prev.fields if f.kind == "check" and f.value)}
+        return render_template("form_preview.html", entry=entry, lang=lang, error=None, rows=rows, other=other,
+                               previous=previous)
+
+    def previous_answers(code: str, blank: Path) -> dict[str, str]:
+        """Answers from this person's latest saved copy of the form, by field name of the current blank."""
+        prev = store.latest_for(active_id(), code)
+        if not prev:
+            return {}
+        names = {w.name for w in form_widgets(blank)}
+        out: dict[str, str] = {}
+        for f in prev.fields:
+            if not f.value:
+                continue
+            if f.kind == "check":
+                name, _, on = f.name.rpartition("|")
+                if name in names and on:
+                    out[name] = on
+            elif f.name in names:
+                out[f.name] = f.value
+        return out
 
     @app.post("/forms/<code>/fill")
     def form_fill(code: str):
@@ -298,7 +323,8 @@ def create_app(
             os.chmod(filled_dir, 0o700)
             name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
             mapping = {g.field: g.attr for g in guesses if g.attr}
-            fill_form(blank, mapping, load_profile(active_path()), filled_dir / name)
+            extra = previous_answers(entry.code, blank) if request.form.get("use_previous") == "on" else None
+            fill_form(blank, mapping, load_profile(active_path()), filled_dir / name, extra=extra)
         except (ValueError, OSError, PyPdfError) as exc:
             return render_template("form_preview.html", entry=entry_for(code), lang=lang, error=f"Could not fill the form ({exc}).", rows=[]), 502
         return redirect(f"../../download/{name}")
