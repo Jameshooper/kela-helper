@@ -152,3 +152,12 @@ def test_locked_jobs_cannot_start(tmp_path):
         raise Locked("locked")
     with pytest.raises(Locked):
         ScanJobs(tmp_path / "jobs", lambda f, h: result(), locked, background=False).start("me", [("a.jpg", JPG)], keep=False)
+
+
+def test_start_up_while_locked_keeps_recent_jobs(tmp_path):
+    jid = jobs(tmp_path).start("me", [("a.jpg", JPG)], keep=False)
+
+    def locked():
+        raise Locked("locked")
+    ScanJobs(tmp_path / "jobs", lambda f, h: result(), locked)  # add-on restart: cleanup runs locked
+    assert (tmp_path / "jobs" / jid).is_dir()
