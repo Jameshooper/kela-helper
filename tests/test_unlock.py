@@ -142,3 +142,10 @@ def test_no_plaintext_after_using_the_app(tmp_path):
             raw = f.read_bytes()
             for secret in (b"Tristan", b"FI2112345600000785", b"010190-123A", b"sv4"):
                 assert secret not in raw, (f, secret)
+
+
+def test_connect_page_shows_recovery_section_once(tmp_path):
+    client, _ = make_client(tmp_path)
+    html = client.get("mcp-token").get_data(as_text=True)
+    assert html.count("Make a new recovery code") == 1
+    assert html.index("Make a token") < html.index("Make a new recovery code")

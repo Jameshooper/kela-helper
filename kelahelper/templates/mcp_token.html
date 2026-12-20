@@ -1,8 +1,5 @@
 {% extends "base.html" %}
-{% block heading %}Connect Claude<h2>Recovery code</h2>
-<p class="muted">If you forget your PIN, the recovery code is the only way to open your saved details. Making a new one stops the old one working.</p>
-<form method="post" action="recovery-code"><button class="btn">Make a new recovery code</button></form>
-{% endblock %}
+{% block heading %}Connect Claude{% endblock %}
 {% block body %}
 <p class="muted">This lets Claude find forms, check travel rules and prepare forms through this app. Claude only sees form field names, never your personal details, and it can never submit anything.</p>
 {% if token %}
