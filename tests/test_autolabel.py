@@ -73,3 +73,39 @@ SV4_REAL = [Path(os.environ.get("KELA_PROBE_DIR", "/nonexistent")) / n for n in 
 def test_autolabel_reproduces_hand_made_sv4_mapping(pdf):
     got = {g.field: g.attr for g in guess_fields(pdf) if g.attr}
     assert got == SV4_MAPPING
+
+
+def test_form_widgets_lists_text_and_checkboxes_with_labels(tmp_path):
+    from formfixtures import blank_pdf
+    from kelahelper.autolabel import form_widgets
+    ws = form_widgets(blank_pdf(tmp_path / "b.pdf"))
+    by = {w.name: w for w in ws}
+    assert by["TX 101"].kind == "text" and by["TX 101"].label == "Henkilötunnus"
+    cb = by["CB 101"]
+    assert cb.kind == "check" and cb.label == "Haen ensimmäistä kertaa" and cb.on_value.startswith("/")
+    assert by["CB 102"].label == "Haen jatkoa"
+    assert [w.name for w in ws][:2] == ["TX 101", "TX 102"]  # top to bottom, left to right
+
+
+def test_form_widgets_uses_kela_style_on_value_as_label(tmp_path):
+    """Kela groups tick boxes under one field; each box's 'on' name is its printed text."""
+    from pypdf import PdfReader, PdfWriter
+    from pypdf.generic import NameObject, DictionaryObject
+    from formfixtures import blank_pdf
+    from kelahelper.autolabel import form_widgets
+    src = blank_pdf(tmp_path / "b.pdf")
+    w = PdfWriter(clone_from=PdfReader(str(src)))
+    for a in w.pages[0]["/Annots"]:
+        a = a.get_object()
+        if a.get("/T") == "CB 101":
+            n = a["/AP"]["/N"]
+            n[NameObject("/Sairaus, raskaus tai synnytys.")] = n.pop("/Yes")
+    out = tmp_path / "k.pdf"
+    w.write(str(out))
+    cb = next(x for x in form_widgets(out) if x.name == "CB 101")
+    assert cb.on_value == "/Sairaus, raskaus tai synnytys." and cb.label == "Sairaus, raskaus tai synnytys."
+
+
+def test_on_value_label_decodes_windows_dash():
+    from kelahelper.autolabel import clean_label
+    assert clean_label("Todistus \x96 Matkakorvausta varten") == "Todistus – Matkakorvausta varten"

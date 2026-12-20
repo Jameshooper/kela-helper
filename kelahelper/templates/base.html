@@ -107,7 +107,19 @@
     main{padding:1.5rem 1.25rem 2rem}
     .sticky-actions{bottom:0}
   }
+  .spinner{display:inline-block;width:1.1em;height:1.1em;border:2px solid currentColor;border-right-color:transparent;
+    border-radius:50%;animation:spin .8s linear infinite;vertical-align:-.2em;margin-right:.5rem}
+  .spinner[hidden]{display:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  @media (prefers-reduced-motion:reduce){.spinner{animation-duration:2.4s}}
+  .wait{display:flex;align-items:center;gap:.75rem}
+  .wait .spinner{width:1.6em;height:1.6em;color:var(--accent)}
+  .field-row{margin:0 0 .75rem}
+  .field-row .badge{margin-left:.5rem;background:var(--warn-bg);color:var(--warn-fg)}
+  .filter-on .field-row.empty{display:none}
+  details summary{cursor:pointer;color:var(--link);min-height:44px;display:flex;align-items:center}
 </style>
+{% block head %}{% endblock %}
 </head>
 <body>
 {% block nav %}<header class="topbar"><span class="brand">Kela helper</span>

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set nav_page = "profile" if mode == "stored" else None %}
+{% block heading %}{% if a.form_code %}<span class="badge">{{ display_code(a.form_code) }}</span> {{ entry.title(a.language) if entry else "" }}{% else %}Check what was read{% endif %}{% endblock %}
+{% block body %}
+{% for n in notes %}<p class="warn">{{ n }}</p>{% endfor %}
+{% if mode == "review" %}<p class="muted">Nothing is saved yet. Check each value against your paper copy, fix or fill anything, then save.</p>{% endif %}
+<form method="post" action="{{ action }}" id="app-form">
+  <section class="card">
+    <p class="group-title">Form</p>
+    <label for="form_code">Form code</label>
+    <input type="text" id="form_code" name="form_code" value="{{ display_code(a.form_code) if a.form_code else '' }}" placeholder="e.g. SV 4" autocapitalize="characters">
+    {% if a.form_version %}<p class="muted">Version {{ a.form_version }}</p>{% endif %}
+    <label for="form_date">Date on the form</label>
+    <input type="date" id="form_date" name="form_date" value="{{ a.form_date }}">
+    {% if not a.form_date or a.date_unsure %}<span class="badge">check this</span>{% endif %}
+    <label for="profile">Person</label>
+    <select id="profile" name="profile">{% for i, l in profiles %}<option value="{{ i }}" {% if i == person %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    {% if a.originals %}<p>Original:{% for o in a.originals %} <a href="{{ a.id }}/original/{{ o }}">{{ o }}</a>{% endfor %}</p>{% endif %}
+  </section>
+  {% if groups %}
+  <label class="check"><input type="checkbox" onchange="document.getElementById('app-form').classList.toggle('filter-on', this.checked)"> Only show filled and unsure</label>
+  {% endif %}
+  {% for page, items in groups %}
+  <section class="card">
+    <p class="group-title">Page {{ page }}</p>
+    {% for i, f in items %}
+    <div class="field-row{% if not f.value and not f.unsure %} empty{% endif %}">
+      {% if f.kind == "check" %}
+      <label class="check"><input type="checkbox" name="c{{ i }}" {% if f.value %}checked{% endif %}> {{ f.label or f.name }}{% if f.unsure %}<span class="badge">check this</span>{% endif %}</label>
+      {% else %}
+      <label for="v{{ i }}">{{ f.label or f.name }}{% if f.unsure %}<span class="badge">check this</span>{% endif %}</label>
+      <input type="text" id="v{{ i }}" name="v{{ i }}" value="{{ f.value }}">
+      {% endif %}
+    </div>
+    {% endfor %}
+  </section>
+  {% endfor %}
+  {% if candidates %}
+  <section class="card">
+    <p class="group-title">Also update profile</p>
+    <p class="muted">Tick what to copy into the person's profile.</p>
+    {% for attr, label, value in candidates %}
+    <label class="check"><input type="checkbox" name="use_{{ attr }}"> {{ label }}: <strong>{{ value }}</strong></label>
+    <input type="hidden" name="{{ attr }}" value="{{ value }}">
+    {% endfor %}
+  </section>
+  {% endif %}
+  <div class="sticky-actions"><button class="btn btn-primary">Save</button></div>
+</form>
+{% if mode == "review" %}
+<form method="post" action="{{ action|replace('/save', '/discard') }}"><button class="btn btn-quiet">Discard</button></form>
+{% else %}
+<form method="post" action="{{ a.id }}/delete" onsubmit="return confirm('Delete this saved application?')"><button class="btn btn-quiet">Delete this application</button></form>
+{% endif %}
+{% endblock %}

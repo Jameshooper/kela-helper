@@ -64,7 +64,7 @@ def test_profile_fields_grouped_and_save_is_sticky(tmp_path):
     client, _ = make_client(tmp_path)
     html = client.get("profile").get_data(as_text=True)
     groups = re.findall(r'class="group-title">([^<]+)<', html)
-    assert groups == ["Name and ID", "Contact", "Bank"]
+    assert groups == ["Name and ID", "Contact", "Bank", "Applications"]
     assert re.search(r'class="sticky-actions">\s*<button[^>]*class="btn btn-primary"', html)
 
 
@@ -106,3 +106,34 @@ def test_current_menu_label_uses_the_readable_link_colour(tmp_path):
     client, _ = make_client(tmp_path)
     html = client.get("forms").get_data(as_text=True)
     assert ".nav a[aria-current=page]{color:var(--link)}" in html
+
+
+def test_home_has_person_picker_with_active_selected(tmp_path):
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    html = client.get("/").get_data(as_text=True)
+    assert 'action="profiles/select"' in html
+    assert '<option value="anna" selected' in html
+
+
+def test_select_from_home_returns_home(tmp_path):
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    r = client.post("profiles/select", data={"id": "me", "next": ""})
+    assert r.headers["Location"] in ("../", "./")
+
+
+def test_select_ignores_unknown_next(tmp_path):
+    client, _ = make_client(tmp_path)
+    r = client.post("profiles/select", data={"id": "me", "next": "https://evil.example"})
+    assert r.headers["Location"].endswith("profile")
+
+
+def test_application_page_links_climb_to_root(tmp_path):
+    from kelahelper.applications import ApplicationStore, Field
+    client, _ = make_client(tmp_path)
+    d = tmp_path / "data"
+    i = ApplicationStore(d / "applications.db", d / "originals").add(
+        "me", "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
+    html = client.get(f"applications/{i}").get_data(as_text=True)
+    assert 'href="../profile"' in html and 'href="../forms"' in html

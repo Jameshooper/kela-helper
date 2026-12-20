@@ -18,3 +18,9 @@ def test_built_wheel_contains_templates_static_forms_and_index(tmp_path):
                    "kelahelper/static/manifest.webmanifest", "kelahelper/static/icon-192.png",
                    "kelahelper/forms/sv4.py", "kelahelper/data/forms_index.json"):
         assert needed in names, needed
+
+
+def test_package_depends_on_opencv_headless():
+    import tomllib
+    deps = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["dependencies"]
+    assert "opencv-python-headless" in deps and "opencv-python" not in deps and "numpy" in deps

@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% set nav_page = "home" %}
 {% from "_icons.html" import icon %}
+{% from "_person_picker.html" import person_picker with context %}
 {% block body %}
 <p class="muted">Prepare Kela applications here. You always submit them yourself in OmaKela.</p>
+<section class="card">{{ person_picker(profiles, active, "") }}</section>
 {% if due %}
 <section class="card">
   <p class="group-title">Coming up</p>

@@ -20,7 +20,7 @@ def blank_form(tmp_path: Path) -> Path:
 PIN = "123456"
 
 
-def make_client(tmp_path, fetch=None, today=None, now=None, unlocked=True, pin_set=True):
+def make_client(tmp_path, fetch=None, today=None, now=None, unlocked=True, pin_set=True, reader=None, background=False):
     """Build an app and a test client; by default the PIN is set and the client is unlocked."""
     from datetime import date, datetime
 
@@ -36,6 +36,8 @@ def make_client(tmp_path, fetch=None, today=None, now=None, unlocked=True, pin_s
         fetch=fetch or default_fetch,
         today=lambda: today or date(2026, 12, 19),
         now=now or (lambda: datetime(2026, 12, 19, 12, 0)),
+        reader=reader,
+        background_reads=background,
     )
     app.config["TESTING"] = True
     if pin_set or unlocked:

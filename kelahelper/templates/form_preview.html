@@ -19,6 +19,10 @@
   {% endfor %}
 </ul>
 <p class="muted">{{ other }} other field(s) are left for you to fill in.</p>
-<form method="post" action="{{ entry.code }}/fill"><input type="hidden" name="lang" value="{{ lang }}"><button class="btn btn-primary">Fill and download</button></form>
+<p><a href="{{ root }}scan?form={{ entry.code }}&amp;lang={{ lang }}">Upload a filled copy of this form</a></p>
+{% if previous %}
+<div class="note"><label class="check"><input type="checkbox" name="use_previous" form="fill" checked> Also using your {{ previous.code }} of {{ previous.date | nicedate if previous.date else "an unknown date" }} ({{ previous.answers }} answers, {{ previous.ticks }} ticks)</label></div>
+{% endif %}
+<form method="post" action="{{ entry.code }}/fill" id="fill"><input type="hidden" name="lang" value="{{ lang }}"><button class="btn btn-primary">Fill and download</button></form>
 {% endif %}
 {% endblock %}

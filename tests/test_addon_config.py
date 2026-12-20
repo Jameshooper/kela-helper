@@ -42,3 +42,7 @@ def test_build_assembles_self_contained_addon_folder(tmp_path: Path):
         assert (out / rel).exists(), rel
     names = {p.name for p in out.rglob("*")}
     assert not names & {"tests", ".venv", "__pycache__", "profile.json", "pin.json"}
+
+
+def test_addon_version_bumped():
+    assert config()["version"] == "0.2.0"

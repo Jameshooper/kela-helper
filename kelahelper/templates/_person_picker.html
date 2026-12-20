@@ -1,0 +1,8 @@
+{% macro person_picker(profiles, active, next) -%}
+<form method="post" action="{{ root }}profiles/select" class="person-picker">
+  <label for="pid">Person</label>
+  <input type="hidden" name="next" value="{{ next }}">
+  <select id="pid" name="id" onchange="this.form.submit()">{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <noscript><button class="btn">Switch</button></noscript>
+</form>
+{%- endmacro %}
