@@ -7,7 +7,11 @@ import re
 import unicodedata
 from pathlib import Path
 
+from typing import Callable
+
 from kelahelper.fsutil import write_private
+from kelahelper.profile import Profile, profile_from_json, profile_to_json
+from kelahelper.vault import Sealer
 
 ID_RE = re.compile(r"^[a-z0-9-]{1,40}$")
 
@@ -19,23 +23,23 @@ def _slug(label: str) -> str:
 
 
 class ProfileStore:
-    def __init__(self, data_dir: Path):
+    """Profiles are sealed with the data key; nothing is written until a profile changes."""
+
+    def __init__(self, data_dir: Path, sealer: Callable[[], Sealer]):
         self.dir = Path(data_dir) / "profiles"
         self.dir.mkdir(parents=True, exist_ok=True)
         os.chmod(self.dir, 0o700)
+        self.sealer = sealer
         self._index_path = self.dir / "index.json"
-        old = Path(data_dir) / "profile.json"
-        if not self._index_path.exists():
-            self._write({"me": "Me"})
-            if old.exists():
-                old.replace(self.dir / "me.json")
-                os.chmod(self.dir / "me.json", 0o600)
 
     def _read(self) -> dict[str, str]:
-        return json.loads(self._index_path.read_text(encoding="utf-8"))
+        if not self._index_path.exists():
+            return {"me": "Me"}
+        return json.loads(self.sealer().open(self._index_path.read_bytes()))
 
     def _write(self, index: dict[str, str]) -> None:
-        write_private(self._index_path, json.dumps(index, ensure_ascii=False, indent=1).encode("utf-8"))
+        data = json.dumps(index, ensure_ascii=False, indent=1).encode("utf-8")
+        write_private(self._index_path, self.sealer().seal(data))
 
     def list(self) -> list[tuple[str, str]]:
         return list(self._read().items())
@@ -50,6 +54,13 @@ class ProfileStore:
         if not self.has(pid):
             raise KeyError(pid)
         return self.dir / f"{pid}.json"
+
+    def load(self, pid: str) -> Profile:
+        path = self.path(pid)
+        return profile_from_json(self.sealer().open(path.read_bytes())) if path.exists() else Profile()
+
+    def save(self, pid: str, profile: Profile) -> None:
+        write_private(self.path(pid), self.sealer().seal(profile_to_json(profile)))
 
     def create(self, label: str) -> str:
         label = (label or "").strip()[:60]
