@@ -121,3 +121,68 @@ def guess_fields(pdf: Path) -> list[Guess]:
             used.add(attr)
         guesses.append(Guess(name, label, attr))
     return guesses
+
+
+@dataclass(frozen=True)
+class Widget:
+    page: int
+    name: str
+    kind: str  # "text" | "check"
+    rect: tuple[float, float, float, float]  # PDF points: x0, y0, x1, y1
+    label: str
+    on_value: str  # check: its "on" appearance name, e.g. "/1"; text: ""
+
+
+GENERIC_ON = {"/yes", "/on", "/kylla", "/true", "/x"}
+PUSHBUTTON, RADIO = 1 << 16, 1 << 15
+
+
+def _all_widgets(pdf: Path):
+    """(page, field name, field type, flags, rect, widget) for every form widget."""
+    reader = PdfReader(str(pdf))
+    for i, page in enumerate(reader.pages):
+        for a in page.get("/Annots") or []:
+            a = a.get_object()
+            if a.get("/Subtype") != "/Widget":
+                continue
+            name, node, ft, ff = a.get("/T"), a, a.get("/FT"), a.get("/Ff")
+            while (ft is None or name is None or ff is None) and node.get("/Parent") is not None:
+                node = node["/Parent"].get_object()
+                ft = ft or node.get("/FT")
+                name = name or node.get("/T")
+                ff = ff if ff is not None else node.get("/Ff")
+            if not name or ft not in ("/Tx", "/Btn"):
+                continue
+            r = [float(v) for v in a["/Rect"]]
+            rect = (min(r[0], r[2]), min(r[1], r[3]), max(r[0], r[2]), max(r[1], r[3]))
+            yield i, str(name), str(ft), int(ff or 0), rect, a
+
+
+def right_label(rect, rows) -> str:
+    """The printed line just right of a tick box on the same row."""
+    x0, y0, x1, y1 = rect
+    ymid = (y0 + y1) / 2
+    best = [(lx0 - x1, text) for lx0, ly0, lx1, ly1, text in rows
+            if lx0 >= x1 - 2 and lx0 - x1 < 250 and ly0 - 3 <= ymid <= ly1 + 3]
+    return min(best)[1] if best else ""
+
+
+def form_widgets(pdf: Path) -> list[Widget]:
+    """Every text field and tick box with its printed label, in reading order."""
+    rows = _lines(pdf)
+    out = []
+    for page, name, ft, ff, rect, annot in _all_widgets(pdf):
+        if ft == "/Tx":
+            labels = nearby_labels(rect, rows.get(page, []))
+            out.append(Widget(page, name, "text", rect, labels[0] if labels else "", ""))
+            continue
+        if ff & (PUSHBUTTON | RADIO):
+            continue
+        ap = (annot.get("/AP") or {}).get("/N") or {}
+        on = next((str(k) for k in ap.keys() if str(k) != "/Off"), "/Yes")
+        label = on[1:].strip() if on.lower() not in GENERIC_ON and len(on) > 4 else ""
+        if not label:
+            label = right_label(rect, rows.get(page, [])) or (nearby_labels(rect, rows.get(page, [])) or [""])[0]
+        out.append(Widget(page, name, "check", rect, label, on))
+    out.sort(key=lambda w: (w.page, -round(w.rect[3] / 6), w.rect[0]))
+    return out
