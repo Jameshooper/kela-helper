@@ -4,7 +4,7 @@ from datetime import date
 from pathlib import Path
 
 
-from conftest import app_store, make_client, profile_store, sealer_for
+from conftest import app_store, make_client, pid_of, profile_store, sealer_for
 
 TAXI = {"mode": "taxi", "provider": "public", "one_way_km": "30", "treatment_kela_reimbursable": "on"}
 CAR250 = {"mode": "own_car", "provider": "public", "one_way_km": "250", "treatment_kela_reimbursable": "on"}
@@ -180,6 +180,7 @@ def test_deleting_person_deletes_their_applications(tmp_path):
     client.post("profiles/new", data={"label": "Anna"})
     d = tmp_path / "data"
     s = app_store(tmp_path)
-    s.add("anna", "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
-    client.post("profiles/anna/delete")
-    assert s.list_for("anna") == []
+    anna = pid_of(tmp_path, "Anna")
+    s.add(anna, "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
+    client.post(f"profiles/{anna}/delete")
+    assert s.list_for(anna) == []

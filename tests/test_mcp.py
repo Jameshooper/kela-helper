@@ -2,7 +2,7 @@ import json
 
 from reportlab.pdfgen import canvas
 
-from conftest import make_client
+from conftest import make_client, pid_of
 from kelahelper.mcpserver import new_token
 
 
@@ -137,8 +137,9 @@ def test_prepare_form_says_matching_is_a_guess(tmp_path):
 def test_mcp_tools_work_with_new_token_while_app_is_locked(tmp_path):
     client, anon, token = setup(tmp_path)
     client.post("profiles/new", data={"label": "Anna"})
+    anna = pid_of(tmp_path, "Anna")
     client.application.extensions["kela"]["vault"].lock()
-    assert {"id": "anna", "name": "Anna"} in call(anon, token, "list_profiles")
+    assert {"id": anna, "name": "Anna"} in call(anon, token, "list_profiles")
     assert client.get("profile").status_code == 302  # the browser session is still locked
 
 

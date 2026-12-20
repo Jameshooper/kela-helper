@@ -32,7 +32,7 @@ def test_profiles_on_disk_are_sealed(tmp_path, store):
         raw = f.read_bytes()
         assert raw.startswith(b"KH1") and b"Anna" not in raw and b"FI21" not in raw
     assert store.load(pid).iban == "FI2112345600000785"
-    assert ("anna-virtanen", "Anna Virtanen") in store.list()
+    assert (pid, "Anna Virtanen") in store.list()
 
 
 def test_locked_store_raises(tmp_path):
@@ -47,7 +47,7 @@ def test_load_missing_profile_is_empty(store):
     assert store.load("me") == Profile()
 
 
-def test_create_makes_slug_ids_and_keeps_label(store):
+def test_create_makes_unique_ids_and_keeps_label(store):
     a = store.create("Älex Öberg")
     b = store.create("Älex Öberg")
     assert a != b and a.isascii() and set(a) <= set("abcdefghijklmnopqrstuvwxyz0123456789-")
@@ -107,3 +107,10 @@ def test_ui_delete_profile(tmp_path):
     pid = next(i for i, l in profile_store(tmp_path).list() if l == "Alex")
     client.post(f"profiles/{pid}/delete")
     assert ">Alex</option>" not in client.get("profile").get_data(as_text=True)
+
+
+def test_new_profile_ids_do_not_contain_the_name(tmp_path, store):
+    pid = store.create("Tristan Virtanen")
+    assert "tristan" not in pid and store.has(pid)
+    store.save(pid, Profile(first_name="Tristan"))
+    assert not any("tristan" in p.name.lower() for p in (tmp_path / "profiles").iterdir())

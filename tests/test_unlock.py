@@ -1,5 +1,7 @@
 """The PIN unlocks the data key; the recovery code replaces a forgotten PIN; idle and restart lock it."""
+import json
 import re
+from unittest.mock import patch
 from datetime import datetime, timedelta
 
 from conftest import PIN, kela, make_client
@@ -138,10 +140,15 @@ def test_no_plaintext_after_using_the_app(tmp_path):
     client.post("track", data={"paid_on": "2026-12-01", "benefit_id": "sv4"})
     data = tmp_path / "data"
     for f in data.rglob("*"):
+        assert "tristan" not in f.name.lower(), f
         if f.is_file() and f.name not in NOT_SEALED and "forms" not in f.parts:
             raw = f.read_bytes()
             for secret in (b"Tristan", b"FI2112345600000785", b"010190-123A", b"sv4"):
                 assert secret not in raw, (f, secret)
+    from flask.sessions import SecureCookieSessionInterface
+    cookie = client.get_cookie("session").value
+    session = SecureCookieSessionInterface().get_signing_serializer(app).loads(cookie)
+    assert "tristan" not in json.dumps(session).lower()
 
 
 def test_connect_page_shows_recovery_section_once(tmp_path):
@@ -149,3 +156,31 @@ def test_connect_page_shows_recovery_section_once(tmp_path):
     html = client.get("mcp-token").get_data(as_text=True)
     assert html.count("Make a new recovery code") == 1
     assert html.index("Make a token") < html.index("Make a new recovery code")
+
+
+def test_failed_first_migration_stays_locked_and_code_is_offered_later(tmp_path):
+    data = tmp_path / "data"
+    make_old_data(data)
+    (data / "pin.json").unlink()
+    client, app = make_client(tmp_path, unlocked=False)
+    with patch("kelahelper.app.encrypt_existing", side_effect=OSError("disk")):
+        r = client.post("unlock", data={"pin": PIN})
+    assert r.status_code == 500
+    assert client.get("profile").status_code == 302  # not left unlocked on a half-migrated store
+    r = client.post("unlock", data={"pin": PIN})  # next try: migration finishes, the code is shown
+    assert r.status_code == 200
+    code = code_in(r.get_data(as_text=True))
+    assert 'value="Anna"' in client.get("profile").get_data(as_text=True)
+    kela(app)["vault"].lock()
+    assert app.test_client().post("unlock", data={"pin": PIN}).status_code == 302  # shown once, then home
+    assert app.test_client().post("forgot-pin", data={"code": code, "pin": "777777", "pin2": "777777"}).status_code == 302
+
+
+def test_forgot_pin_signs_out_other_devices(tmp_path):
+    a, app = make_client(tmp_path)
+    code = code_in(a.post("recovery-code").get_data(as_text=True))
+    b = app.test_client()
+    assert b.post("forgot-pin", data={"code": code, "pin": "777777", "pin2": "777777"}).status_code == 302
+    assert b.get("profile").status_code == 200
+    r = a.get("profile")
+    assert r.status_code == 302 and r.headers["Location"].endswith("unlock")

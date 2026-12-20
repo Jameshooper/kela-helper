@@ -70,7 +70,7 @@ def test_migration_seals_everything_and_keeps_data(tmp_path, old_data):
     assert a.fields[0].value == "010190-123A" and a.fields[1].unsure and a.originals == ["page-1.jpg"]
     assert store.original_bytes(7, "page-1.jpg") == b"\xff\xd8Anna photo"
     profiles = ProfileStore(tmp_path, lambda: SEALER)
-    assert profiles.load("me").first_name == "Anna" and ("anna", "Anna Virtanen") in profiles.list()
+    assert profiles.load("me").first_name == "Anna" and "Anna Virtanen" in dict(profiles.list()).values()
     from datetime import date
     assert Tracker(tmp_path / "tracker.db", lambda: SEALER).due_soon(date(2026, 12, 20))[0].benefit_id == "sv4"
     assert SEALER.open((tmp_path / "filled" / "SV4-1.pdf").read_bytes()).startswith(b"%PDF")
@@ -100,3 +100,30 @@ def test_sealed_data_exists(tmp_path, old_data):
 
 def test_fresh_install_has_no_sealed_data(tmp_path):
     assert not sealed_data_exists(tmp_path) and encrypt_existing(tmp_path, SEALER) == 0
+
+
+def test_legacy_profile_json_removed_even_if_me_exists(tmp_path):
+    (tmp_path / "profile.json").write_text('{"first_name": "Jim"}', encoding="utf-8")
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "me.json").write_bytes(SEALER.seal(b'{"first_name": "Jim"}'))  # stopped before unlink
+    encrypt_existing(tmp_path, SEALER)
+    assert not (tmp_path / "profile.json").exists()
+
+
+def test_name_based_profile_ids_become_opaque(tmp_path, old_data):
+    (tmp_path / "profiles" / "anna.json").write_text(json.dumps({"first_name": "Anna"}))
+    with sqlite3.connect(tmp_path / "applications.db") as db:
+        db.execute("INSERT INTO applications VALUES (8, 'anna', 'SV4', '02.23', 'fi', '', 't')")
+    (tmp_path / "jobs" / ("a" * 32) / "job.json").write_text(json.dumps({"profile_id": "anna", "created": 1}))
+    encrypt_existing(tmp_path, SEALER)
+    names = [p.name for p in tmp_path.rglob("*")]
+    assert not any("anna" in n.lower() for n in names), names
+    profiles = ProfileStore(tmp_path, lambda: SEALER)
+    new = next(i for i, label in profiles.list() if label == "Anna Virtanen")
+    assert new != "anna" and profiles.load(new).first_name == "Anna" and profiles.load("me").first_name == "Anna"
+    store = ApplicationStore(tmp_path / "applications.db", tmp_path / "originals", lambda: SEALER)
+    assert store.get(8).profile_id == new and store.get(7).profile_id == "me"
+    job = json.loads(SEALER.open((tmp_path / "jobs" / ("a" * 32) / "job.json").read_bytes()))
+    assert job["profile_id"] == new
+    encrypt_existing(tmp_path, SEALER)  # running again changes nothing
+    assert next(i for i, label in profiles.list() if label == "Anna Virtanen") == new

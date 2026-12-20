@@ -2,13 +2,16 @@
 files already sealed are skipped, and each database is converted in one transaction."""
 from __future__ import annotations
 
+import json
 import os
+import re
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 from kelahelper.applications import Application, ApplicationStore, Field
 from kelahelper.fsutil import write_private
+from kelahelper.profiles import ProfileStore
 from kelahelper.tracker import Tracker
 from kelahelper.vault import Sealer, is_sealed
 
@@ -96,13 +99,47 @@ def encrypt_existing(data_dir: Path, sealer: Sealer) -> int:
     n = 0
     legacy = data_dir / "profile.json"
     me = data_dir / "profiles" / "me.json"
-    if legacy.exists() and not me.exists():
-        me.parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(me.parent, 0o700)
-        write_private(me, sealer.seal(legacy.read_bytes()))
-        legacy.unlink()
+    if legacy.exists():
+        if not me.exists():
+            me.parent.mkdir(parents=True, exist_ok=True)
+            os.chmod(me.parent, 0o700)
+            write_private(me, sealer.seal(legacy.read_bytes()))
+        legacy.unlink()  # also when an earlier run stopped right after sealing me.json
         n += 1
     n += _seal_files(data_dir, sealer)
     n += _applications(data_dir, sealer)
     n += _tracker(data_dir, sealer)
+    n += _opaque_profile_ids(data_dir, sealer)
     return n
+
+
+OPAQUE_RE = re.compile(r"^[0-9a-f]{12}$")
+
+
+def _opaque_profile_ids(data_dir: Path, sealer: Sealer) -> int:
+    """0.2 named profiles after the person (anna-virtanen.json). Give them ids that say nothing.
+    The new id is derived from the old one with the data key, so a run cut short is simply redone."""
+    profiles = ProfileStore(data_dir, lambda: sealer)
+    index = profiles._read()
+    renames = {old: sealer.opaque_id(old) for old in index if old != "me" and not OPAQUE_RE.match(old)}
+    if not renames:
+        return 0
+    store = ApplicationStore(data_dir / "applications.db", data_dir / "originals", lambda: sealer)
+    for app in store._all():  # 1. what points at the profile
+        if app.profile_id in renames:
+            app.profile_id = renames[app.profile_id]
+            store.replace(app)
+    for meta_path in (data_dir / "jobs").glob("*/job.json"):
+        try:
+            meta = json.loads(sealer.open(meta_path.read_bytes()))
+        except ValueError:
+            continue
+        if meta.get("profile_id") in renames:
+            meta["profile_id"] = renames[meta["profile_id"]]
+            write_private(meta_path, sealer.seal(json.dumps(meta, ensure_ascii=False).encode("utf-8")))
+    for old, new in renames.items():  # 2. the profile file
+        src = profiles.dir / f"{old}.json"
+        if src.exists():
+            os.replace(src, profiles.dir / f"{new}.json")
+    profiles._write({renames.get(pid, pid): label for pid, label in index.items()})  # 3. the index, last
+    return len(renames)

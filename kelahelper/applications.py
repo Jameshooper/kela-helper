@@ -117,6 +117,11 @@ class ApplicationStore:
         with closing(self._db()) as db, db:
             db.execute("UPDATE records SET blob=? WHERE id=?", (self.blob_for(app), app_id))
 
+    def replace(self, app: Application) -> None:
+        """Write back a whole application (used by the migration)."""
+        with closing(self._db()) as db, db:
+            db.execute("UPDATE records SET blob=? WHERE id=?", (self.blob_for(app), app.id))
+
     def delete(self, app_id: int) -> None:
         with closing(self._db()) as db, db:
             db.execute("DELETE FROM records WHERE id=?", (app_id,))

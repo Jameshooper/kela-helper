@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import unicodedata
+import secrets
 from pathlib import Path
 
 from typing import Callable
@@ -14,12 +14,6 @@ from kelahelper.profile import Profile, profile_from_json, profile_to_json
 from kelahelper.vault import Sealer
 
 ID_RE = re.compile(r"^[a-z0-9-]{1,40}$")
-
-
-def _slug(label: str) -> str:
-    t = unicodedata.normalize("NFKD", label.lower())
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    return re.sub(r"[^a-z0-9]+", "-", t).strip("-")[:30] or "profile"
 
 
 class ProfileStore:
@@ -67,11 +61,9 @@ class ProfileStore:
         if not label:
             raise ValueError("A profile needs a name.")
         index = self._read()
-        base, pid, n = _slug(label), None, 1
-        pid = base
+        pid = secrets.token_hex(6)  # never derived from the name: file names and cookies are not encrypted
         while pid in index:
-            n += 1
-            pid = f"{base}-{n}"
+            pid = secrets.token_hex(6)
         index[pid] = label
         self._write(index)
         return pid

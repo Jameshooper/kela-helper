@@ -4,7 +4,7 @@ import re
 import stat
 import threading
 
-from conftest import app_store, make_client, profile_store, sealer_for
+from conftest import app_store, make_client, pid_of, profile_store, sealer_for
 from kelahelper.applications import ApplicationStore, Field
 from kelahelper.reader import ReadResult
 
@@ -101,10 +101,11 @@ def test_save_goes_to_person_on_review_page_not_session(tmp_path):
     client, _ = client_with(tmp_path)
     client.post("profiles/new", data={"label": "Anna"})  # Anna is now active
     url = job_url(upload(client))
-    assert 'value="anna" selected' in client.get(url).get_data(as_text=True)
+    anna = pid_of(tmp_path, "Anna")
+    assert f'value="{anna}" selected' in client.get(url).get_data(as_text=True)
     client.post("profiles/select", data={"id": "me"})  # switched in another tab
-    save(client, url, profile="anna")
-    assert len(store(tmp_path).list_for("anna")) == 1 and store(tmp_path).list_for("me") == []
+    save(client, url, profile=anna)
+    assert len(store(tmp_path).list_for(anna)) == 1 and store(tmp_path).list_for("me") == []
 
 
 def test_save_applies_only_opted_in_profile_values(tmp_path):
@@ -231,5 +232,5 @@ def test_deleting_person_discards_their_pending_upload(tmp_path):
     client, _ = client_with(tmp_path)
     client.post("profiles/new", data={"label": "Anna"})
     url = job_url(upload(client))
-    client.post("profiles/anna/delete")
+    client.post(f"profiles/{pid_of(tmp_path, 'Anna')}/delete")
     assert client.get(url).status_code == 404

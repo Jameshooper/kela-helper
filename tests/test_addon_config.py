@@ -49,3 +49,9 @@ def test_version_030_ships_cryptography():
     assert config()["version"] == "0.3.0"
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert "cryptography" in project["dependencies"] and project["version"] == "0.3.0"
+
+
+def test_temp_files_go_to_ram():
+    # uploads over 500 KB are spooled to a temp file; keep those (and SQLite's temp) off the disk
+    run = (ADDON / "run.sh").read_text(encoding="utf-8")
+    assert "export TMPDIR=/dev/shm" in run

@@ -74,8 +74,19 @@ def _new_code() -> str:
 
 def create_keys(data_dir: Path, pin: str) -> tuple[bytes, str]:
     key, code = secrets.token_bytes(32), _new_code()
-    _write(data_dir, {"pin": _wrap(key, pin, _scrypt), "recovery": _wrap(key, code, _scrypt)})
+    _write(data_dir, {"pin": _wrap(key, pin, _scrypt), "recovery": _wrap(key, code, _scrypt), "recovery_pending": True})
     return key, format_code(code)
+
+
+def recovery_pending(data_dir: Path) -> bool:
+    """True until a recovery code has been shown to the person (a first unlock can be cut short)."""
+    return bool(_read(data_dir).get("recovery_pending"))
+
+
+def mark_recovery_shown(data_dir: Path) -> None:
+    state = _read(data_dir)
+    state["recovery_pending"] = False
+    _write(data_dir, state)
 
 
 def unwrap_pin(data_dir: Path, pin: str) -> bytes | None:

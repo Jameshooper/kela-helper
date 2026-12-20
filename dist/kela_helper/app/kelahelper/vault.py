@@ -4,6 +4,8 @@ Sealed files are b"KH1" + 12-byte nonce + AES-256-GCM ciphertext (tag included).
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import os
 import secrets
 import tempfile
@@ -29,6 +31,11 @@ def is_sealed(blob: bytes) -> bool:
 class Sealer:
     def __init__(self, key: bytes):
         self._aes = AESGCM(key)
+        self._id_key = hashlib.sha256(b"kela-opaque-id" + key).digest()
+
+    def opaque_id(self, text: str) -> str:
+        """A stable id that says nothing about `text` without the key (used to rename name-based ids)."""
+        return hmac.new(self._id_key, text.encode(), hashlib.sha256).hexdigest()[:12]
 
     def seal(self, data: bytes) -> bytes:
         nonce = secrets.token_bytes(12)

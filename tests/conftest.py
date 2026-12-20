@@ -71,3 +71,8 @@ def app_store(tmp_path):
 def profile_store(tmp_path):
     from kelahelper.profiles import ProfileStore
     return ProfileStore(tmp_path / "data", lambda: sealer_for(tmp_path))
+
+
+def pid_of(tmp_path, label):
+    """The (random) id of the profile with this name."""
+    return next(i for i, l in profile_store(tmp_path).list() if l == label)

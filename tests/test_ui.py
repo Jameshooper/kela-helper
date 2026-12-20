@@ -1,6 +1,6 @@
 import re
 
-from conftest import app_store, make_client, profile_store, sealer_for
+from conftest import app_store, make_client, pid_of, profile_store, sealer_for
 
 PAGES = ["/", "forms", "forms?q=matkakorvaus", "forms?q=seepra", "profile", "scan", "mcp-token", "travel"]
 
@@ -113,7 +113,7 @@ def test_home_has_person_picker_with_active_selected(tmp_path):
     client.post("profiles/new", data={"label": "Anna"})
     html = client.get("/").get_data(as_text=True)
     assert 'action="profiles/select"' in html
-    assert '<option value="anna" selected' in html
+    assert f'<option value="{pid_of(tmp_path, "Anna")}" selected' in html
 
 
 def test_select_from_home_returns_home(tmp_path):

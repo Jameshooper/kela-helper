@@ -14,7 +14,7 @@ from flask import Flask, abort, g, has_app_context, redirect, render_template, r
 from io import BytesIO
 
 from kelahelper.auth import clear_failures, locked_out, pin_is_set, record_failure, session_secret, set_pin, verify_pin
-from kelahelper.keys import create_keys, keys_exist, new_recovery, unwrap_pin, unwrap_recovery, unwrap_token, wrap_pin, wrap_token
+from kelahelper.keys import create_keys, keys_exist, mark_recovery_shown, new_recovery, recovery_pending, unwrap_pin, unwrap_recovery, unwrap_token, wrap_pin, wrap_token
 from kelahelper.migrate import encrypt_existing, sealed_data_exists
 from kelahelper.vault import Locked, Sealer, Vault, ram_tmpdir
 from kelahelper.checklist import build_checklist
@@ -85,6 +85,7 @@ def create_app(
     app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
     open_endpoints = {"unlock", "setup_pin", "forgot_pin", "manifest", "static", "mcp_endpoint"}
     LOCKED_MSG = "Wrong PIN, or locked for 15 minutes after 5 wrong tries."
+    MIGRATE_MSG = "Could not finish encrypting your saved data. Nothing was lost; please try again."
     NO_KEYS_MSG = ("Your saved data is encrypted, but its key file (keys.json) is missing, so it cannot be opened. "
                    "Restore keys.json from a backup.")
 
@@ -145,6 +146,7 @@ def create_app(
                 return render_template("setup_pin.html", error=str(exc)), 400
             key, code = create_keys(data_dir, pin)
             open_vault(key)
+            mark_recovery_shown(data_dir)
             return recovery_page(code)
         return render_template("setup_pin.html", error=None)
 
@@ -157,15 +159,19 @@ def create_app(
             if not keys_exist(data_dir):
                 if sealed_data_exists(data_dir):
                     return render_template("unlock.html", error=NO_KEYS_MSG), 500
-                key, code = create_keys(data_dir, pin)  # first unlock after the update
-                open_vault(key)
-                encrypt_existing(data_dir, vault.current())
-                return recovery_page(code)
+                create_keys(data_dir, pin)  # first unlock after the update; its code is shown below
             key = unwrap_pin(data_dir, pin)
             if key is None:  # pin.json and keys.json disagree (e.g. one restored from an old backup)
                 return render_template("unlock.html", error=LOCKED_MSG), 401
+            try:  # seal what 0.2 left in plaintext (or finish a run that was cut short) before unlocking
+                encrypt_existing(data_dir, Sealer(key))
+            except Exception:  # noqa: BLE001 - stay locked rather than open a half-converted store
+                return render_template("unlock.html", error=MIGRATE_MSG), 500
             open_vault(key)
-            encrypt_existing(data_dir, vault.current())  # finishes a migration that was cut short
+            if recovery_pending(data_dir):  # never shown yet (new key, or the first unlock was cut short)
+                code = new_recovery(data_dir, key)
+                mark_recovery_shown(data_dir)
+                return recovery_page(code)
             return redirect("./")
         return render_template("unlock.html", error=None)
 
@@ -188,6 +194,7 @@ def create_app(
             return render_template("forgot_pin.html", error=str(exc)), 400
         wrap_pin(data_dir, key, pin)
         clear_failures(data_dir)
+        vault.lock()  # a PIN reset signs out every other device
         open_vault(key)
         return redirect("./")
 
