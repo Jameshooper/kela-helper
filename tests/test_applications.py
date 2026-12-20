@@ -2,10 +2,19 @@ import stat
 from pathlib import Path
 
 from kelahelper.applications import ApplicationStore, Field
+from kelahelper.vault import Sealer
+
+SEALER = Sealer(bytes(32))
 
 
 def store(tmp_path):
-    return ApplicationStore(tmp_path / "applications.db", tmp_path / "originals")
+    return ApplicationStore(tmp_path / "applications.db", tmp_path / "originals", lambda: SEALER)
+
+
+def sealed_photo(tmp_path):
+    photo = tmp_path / "in-1.jpg"
+    photo.write_bytes(SEALER.seal(b"\xff\xd8photo"))
+    return photo
 
 
 def fields():
@@ -48,8 +57,7 @@ def test_update_changes_values_code_date_and_person(tmp_path):
 
 def test_delete_removes_row_fields_and_originals(tmp_path):
     s = store(tmp_path)
-    photo = tmp_path / "in-1.jpg"
-    photo.write_bytes(b"\xff\xd8photo")
+    photo = sealed_photo(tmp_path)
     i = add(s, originals=[photo])
     assert (tmp_path / "originals" / str(i)).is_dir()
     s.delete(i)
@@ -74,22 +82,29 @@ def test_latest_for_picks_newest_of_that_code(tmp_path):
     assert s.latest_for("anna", "SV4") is None
 
 
-def test_original_path_rejects_unknown_names(tmp_path):
+def test_original_bytes_rejects_unknown_names(tmp_path):
     s = store(tmp_path)
-    photo = tmp_path / "in-1.jpg"
-    photo.write_bytes(b"\xff\xd8photo")
+    photo = sealed_photo(tmp_path)
     i = add(s, originals=[photo])
     name = s.get(i).originals[0]
-    assert s.original_path(i, name).read_bytes() == b"\xff\xd8photo"
-    assert s.original_path(i, "../applications.db") is None
-    assert s.original_path(999, name) is None
+    assert (tmp_path / "originals" / str(i) / name).read_bytes().startswith(b"KH1")
+    assert s.original_bytes(i, name) == b"\xff\xd8photo"
+    assert s.original_bytes(i, "../applications.db") is None
+    assert s.original_bytes(999, name) is None
+
+
+def test_db_holds_no_plaintext(tmp_path):
+    s = store(tmp_path)
+    add(s)
+    raw = (tmp_path / "applications.db").read_bytes()
+    for secret in (b"131052-308T", b"SV4", b"Henkil", b"2026-03-03", b"02.23"):
+        assert secret not in raw
 
 
 def test_files_are_private(tmp_path):
     s = store(tmp_path)
-    photo = tmp_path / "in-1.jpg"
-    photo.write_bytes(b"\xff\xd8photo")
+    photo = sealed_photo(tmp_path)
     i = add(s, originals=[photo])
     assert stat.S_IMODE((tmp_path / "applications.db").stat().st_mode) == 0o600
-    assert stat.S_IMODE(s.original_path(i, s.get(i).originals[0]).stat().st_mode) == 0o600
+    assert stat.S_IMODE((tmp_path / "originals" / str(i) / s.get(i).originals[0]).stat().st_mode) == 0o600
     assert stat.S_IMODE((tmp_path / "originals" / str(i)).stat().st_mode) == 0o700
