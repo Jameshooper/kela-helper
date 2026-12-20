@@ -44,11 +44,11 @@ def test_build_assembles_self_contained_addon_folder(tmp_path: Path):
     assert not names & {"tests", ".venv", "__pycache__", "profile.json", "pin.json"}
 
 
-def test_version_030_ships_cryptography():
+def test_version_031_ships_cryptography():
     import tomllib
-    assert config()["version"] == "0.3.0"
+    assert config()["version"] == "0.3.1"
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert "cryptography" in project["dependencies"] and project["version"] == "0.3.0"
+    assert "cryptography" in project["dependencies"] and project["version"] == "0.3.1"
 
 
 def test_temp_files_go_to_ram():

@@ -137,3 +137,14 @@ def test_application_page_links_climb_to_root(tmp_path):
         "me", "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
     html = client.get(f"applications/{i}").get_data(as_text=True)
     assert 'href="../profile"' in html and 'href="../forms"' in html
+
+
+def test_no_page_takes_focus_on_load(tmp_path):
+    # In the Home Assistant iPhone app the pages run in a frame; a field that takes focus on load
+    # makes iOS keep scrolling the page out of view, so it flashes and goes blank.
+    client, _ = make_client(tmp_path)
+    for p in PAGES:
+        assert "autofocus" not in client.get(p).get_data(as_text=True), p
+    from pathlib import Path
+    for t in (Path(__file__).parent.parent / "kelahelper" / "templates").glob("*.html"):
+        assert "autofocus" not in t.read_text(encoding="utf-8"), t.name
