@@ -1,0 +1,99 @@
+import json
+import os
+import stat
+import time
+
+from kelahelper.applications import Field
+from kelahelper.jobs import ScanJobs
+from kelahelper.reader import ReadResult
+
+JPG = b"\xff\xd8\xff\xe0photo"
+
+
+def result():
+    return ReadResult("SV4", "02.23", "fi", "", [Field("TX 1", "Henkilötunnus", "text", 1, "131052-308T")], {}, [])
+
+
+def jobs(tmp_path, run=None, background=False):
+    return ScanJobs(tmp_path / "jobs", run or (lambda files, hint: result()), background=background)
+
+
+def test_job_runs_and_keeps_result(tmp_path):
+    seen = {}
+
+    def run(files, hint):
+        seen["files"], seen["hint"] = files, hint
+        return result()
+
+    j = jobs(tmp_path, run)
+    jid = j.start("me", [("a.jpg", JPG), ("b.pdf", b"%PDF-1.4")], keep=True, form_hint=("SV4", "fi"))
+    job = j.get(jid)
+    assert job.status == "done" and job.result == result()
+    assert job.profile_id == "me" and job.keep and job.form_hint == ("SV4", "fi")
+    assert [p.suffix for p in job.files] == [".jpg", ".pdf"] and seen["files"] == job.files
+    assert seen["hint"] == ("SV4", "fi")
+
+
+def test_failed_run_is_reported_without_details(tmp_path):
+    def run(files, hint):
+        raise RuntimeError("secret path /data/x")
+
+    job = (j := jobs(tmp_path, run)).get(j.start("me", [("a.jpg", JPG)], keep=False))
+    assert job.status == "failed" and job.error == "Could not read the file." and job.result is None
+
+
+def test_background_job_finishes(tmp_path):
+    j = jobs(tmp_path, background=True)
+    jid = j.start("me", [("a.jpg", JPG)], keep=False)
+    for _ in range(40):
+        if j.get(jid).status != "reading":
+            break
+        time.sleep(0.05)
+    assert j.get(jid).status == "done"
+
+
+def test_set_profile(tmp_path):
+    j = jobs(tmp_path)
+    jid = j.start("me", [("a.jpg", JPG)], keep=False)
+    j.set_profile(jid, "anna")
+    assert j.get(jid).profile_id == "anna"
+
+
+def test_discard_removes_files(tmp_path):
+    j = jobs(tmp_path)
+    jid = j.start("me", [("a.jpg", JPG)], keep=False)
+    j.discard(jid)
+    assert j.get(jid) is None and not (tmp_path / "jobs" / jid).exists()
+
+
+def test_cleanup_drops_old_jobs(tmp_path):
+    j = jobs(tmp_path)
+    jid = j.start("me", [("a.jpg", JPG)], keep=False)
+    meta = tmp_path / "jobs" / jid / "job.json"
+    data = json.loads(meta.read_text())
+    data["created"] = time.time() - 90000
+    meta.write_text(json.dumps(data))
+    j.cleanup()
+    assert j.get(jid) is None
+
+
+def test_new_job_replaces_same_persons_old_job(tmp_path):
+    j = jobs(tmp_path)
+    old = j.start("me", [("a.jpg", JPG)], keep=False)
+    other = j.start("anna", [("a.jpg", JPG)], keep=False)
+    new = j.start("me", [("a.jpg", JPG)], keep=False)
+    assert j.get(old) is None and j.get(new) is not None and j.get(other) is not None
+
+
+def test_get_rejects_bad_ids(tmp_path):
+    j = jobs(tmp_path)
+    assert j.get("../x") is None and j.get("") is None and j.get("0" * 32) is None
+
+
+def test_job_files_are_private(tmp_path):
+    j = jobs(tmp_path)
+    jid = j.start("me", [("a.jpg", JPG)], keep=False)
+    d = tmp_path / "jobs" / jid
+    assert stat.S_IMODE(d.stat().st_mode) == 0o700
+    for f in d.iterdir():
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
