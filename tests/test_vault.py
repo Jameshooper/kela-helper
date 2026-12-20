@@ -35,14 +35,15 @@ def test_vault_idle_lock_and_epoch():
     assert v.sealer(e) is None and not v.unlocked() and v.key() is None
 
 
-def test_reopen_gives_new_epoch():
+def test_second_unlock_keeps_epoch_until_locked():
     v = Vault()
     e1 = v.open(bytes(32))
-    e2 = v.open(bytes(32))
-    assert e1 != e2 and v.sealer(e1) is None and v.sealer(e2) is not None
+    assert v.open(bytes(32)) == e1  # a second device unlocking does not sign out the first
     assert v.key() == bytes(32) and v.current() is not None
     v.lock()
-    assert v.current() is None and v.sealer(e2) is None
+    assert v.current() is None and v.sealer(e1) is None
+    e2 = v.open(bytes(32))
+    assert e2 != e1 and v.sealer(e1) is None and v.sealer(e2) is not None
 
 
 def test_ram_tmpdir_falls_back_without_dev_shm(monkeypatch):

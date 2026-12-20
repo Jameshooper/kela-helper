@@ -66,9 +66,13 @@ class Vault:
             self._key = self._sealer = self._epoch = None
 
     def open(self, key: bytes) -> str:
+        """Unlock; returns the epoch sessions must hold. It changes only after a lock, so another
+        device unlocking does not sign this one out, but a cookie from before a lock never works again."""
         with self._lock:
-            self._key, self._sealer = key, Sealer(key)
-            self._epoch = secrets.token_hex(16)
+            self._expire()
+            if self._key != key:
+                self._key, self._sealer = key, Sealer(key)
+                self._epoch = secrets.token_hex(16)
             self._last = self.clock()
             return self._epoch
 

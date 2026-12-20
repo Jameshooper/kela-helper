@@ -2,7 +2,7 @@ import stat
 
 import pytest
 
-from conftest import make_client
+from conftest import app_store, make_client, profile_store, sealer_for
 from kelahelper.profile import Profile
 from kelahelper.profiles import ProfileStore
 from kelahelper.vault import Locked, Sealer
@@ -88,7 +88,7 @@ def test_ui_create_select_and_edit_separate_profiles(tmp_path):
     html = client.get("profile").get_data(as_text=True)
     assert "Tristan" in html and 'value="Me1"' not in html  # new profile is active and empty
     client.post("profile", data={"first_name": "Tris"})
-    pid = next(i for i, l in ProfileStore(tmp_path / "data").list() if l == "Tristan")
+    pid = next(i for i, l in profile_store(tmp_path).list() if l == "Tristan")
     client.post("profiles/select", data={"id": "me"})
     assert 'value="Me1"' in client.get("profile").get_data(as_text=True)
     client.post("profiles/select", data={"id": pid})
@@ -104,6 +104,6 @@ def test_ui_select_unknown_profile_is_ignored(tmp_path):
 def test_ui_delete_profile(tmp_path):
     client, _ = make_client(tmp_path)
     client.post("profiles/new", data={"label": "Alex"})
-    pid = next(i for i, l in ProfileStore(tmp_path / "data").list() if l == "Alex")
+    pid = next(i for i, l in profile_store(tmp_path).list() if l == "Alex")
     client.post(f"profiles/{pid}/delete")
     assert ">Alex</option>" not in client.get("profile").get_data(as_text=True)

@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block nav %}{% endblock %}
+{% block heading %}Your recovery code{% endblock %}
+{% block body %}
+<p class="muted">Your saved details are encrypted, and only your PIN or this code can open them.</p>
+<div class="card"><code class="select-all recovery-code">{{ code }}</code></div>
+<p class="warn">Write this down and keep it somewhere safe. It is the only way back in if you forget your PIN. It is shown only now.</p>
+<a class="btn btn-primary" href="./">Continue</a>
+{% endblock %}

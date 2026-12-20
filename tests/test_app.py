@@ -3,9 +3,8 @@ import shutil
 from datetime import date
 from pathlib import Path
 
-from kelahelper.profile import load_profile
 
-from conftest import make_client
+from conftest import app_store, make_client, profile_store, sealer_for
 
 TAXI = {"mode": "taxi", "provider": "public", "one_way_km": "30", "treatment_kela_reimbursable": "on"}
 CAR250 = {"mode": "own_car", "provider": "public", "one_way_km": "250", "treatment_kela_reimbursable": "on"}
@@ -15,7 +14,7 @@ def test_profile_post_saves_and_redirects(tmp_path: Path):
     client, app = make_client(tmp_path)
     r = client.post("profile", data={"first_name": "Äijä", "last_name": "Öberg", "email": "a@x.fi"})
     assert r.status_code == 302
-    p = load_profile(tmp_path / "data" / "profiles" / "me.json")
+    p = profile_store(tmp_path).load("me")
     assert p.first_name == "Äijä" and p.email == "a@x.fi"
 
 
@@ -177,7 +176,7 @@ def test_deleting_person_deletes_their_applications(tmp_path):
     client, _ = make_client(tmp_path)
     client.post("profiles/new", data={"label": "Anna"})
     d = tmp_path / "data"
-    s = ApplicationStore(d / "applications.db", d / "originals")
+    s = app_store(tmp_path)
     s.add("anna", "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
     client.post("profiles/anna/delete")
     assert s.list_for("anna") == []

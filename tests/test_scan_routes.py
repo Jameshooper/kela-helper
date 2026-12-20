@@ -1,9 +1,10 @@
 import io
+import os
 import re
 import stat
 import threading
 
-from conftest import make_client
+from conftest import app_store, make_client, profile_store, sealer_for
 from kelahelper.applications import ApplicationStore, Field
 from kelahelper.profile import load_profile
 from kelahelper.profiles import ProfileStore
@@ -36,7 +37,7 @@ def upload(client, files=None, **data):
 
 def store(tmp_path):
     d = tmp_path / "data"
-    return ApplicationStore(d / "applications.db", d / "originals")
+    return app_store(tmp_path)
 
 
 def job_url(r):
@@ -114,7 +115,7 @@ def test_save_applies_only_opted_in_profile_values(tmp_path):
     html = client.get(url).get_data(as_text=True)
     assert "old@example.fi" in html
     save(client, url, use_personal_id="on", personal_id="131052-308T", email="old@example.fi")
-    p = load_profile(ProfileStore(tmp_path / "data").path("me"))
+    p = profile_store(tmp_path).load("me")
     assert p.personal_id == "131052-308T" and p.email == ""
 
 
@@ -122,7 +123,7 @@ def test_save_rejects_invalid_profile_values(tmp_path):
     client, _ = client_with(tmp_path)
     url = job_url(upload(client))
     save(client, url, use_personal_id="on", personal_id="010190-123A")
-    assert load_profile(ProfileStore(tmp_path / "data").path("me")).personal_id == ""
+    assert profile_store(tmp_path).load("me").personal_id == ""
 
 
 def test_discard_stores_nothing_and_removes_job(tmp_path):
@@ -146,8 +147,9 @@ def test_keep_on_stores_original_private(tmp_path):
     client, _ = client_with(tmp_path)
     save(client, job_url(upload(client)))
     a = store(tmp_path).list_for("me")[0]
-    p = store(tmp_path).original_path(a.id, a.originals[0])
-    assert p.read_bytes() == JPG and stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert store(tmp_path).original_bytes(a.id, a.originals[0]) == JPG
+    p = tmp_path / "data" / "originals" / str(a.id) / a.originals[0]
+    assert p.read_bytes().startswith(b"KH1") and stat.S_IMODE(p.stat().st_mode) == 0o600
 
 
 def test_several_large_photos_accepted(tmp_path):
@@ -221,10 +223,9 @@ def test_old_jobs_are_cleaned_when_the_app_starts(tmp_path):
     client, _ = client_with(tmp_path)
     url = job_url(upload(client))
     meta = tmp_path / "data" / "jobs" / url.rsplit("/", 1)[1] / "job.json"
-    data = json.loads(meta.read_text())
-    data["created"] = time.time() - 90000
-    meta.write_text(json.dumps(data))
-    client_with(tmp_path)  # restart
+    old = time.time() - 90000
+    os.utime(meta.parent, (old, old))  # the app starts locked, so it judges age by the folder's time
+    client_with(tmp_path, unlocked=False)  # restart
     assert not meta.parent.exists()
 
 

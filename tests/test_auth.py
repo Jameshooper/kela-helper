@@ -26,7 +26,7 @@ def test_no_pin_set_redirects_to_setup(tmp_path: Path):
 def test_setup_pin_creates_pin_and_unlocks(tmp_path: Path):
     client, _ = make_client(tmp_path, unlocked=False, pin_set=False)
     r = client.post("setup-pin", data={"pin": "654321", "pin2": "654321"})
-    assert r.status_code == 302
+    assert r.status_code == 200 and "recovery code" in r.get_data(as_text=True)
     assert client.get("travel").status_code == 200
 
 
@@ -36,8 +36,10 @@ def test_setup_pin_rejects_mismatch(tmp_path: Path):
 
 
 def test_correct_pin_unlocks_session(tmp_path: Path):
-    client, _ = make_client(tmp_path, unlocked=False)
-    assert client.post("unlock", data={"pin": PIN}).status_code == 302
+    client, app = make_client(tmp_path, unlocked=False)
+    assert client.post("unlock", data={"pin": PIN}).status_code == 200  # first unlock: recovery code page
+    assert client.get("travel").status_code == 200
+    assert app.test_client().post("unlock", data={"pin": PIN}).status_code == 302  # later unlocks go home
     assert client.get("travel").status_code == 200
 
 

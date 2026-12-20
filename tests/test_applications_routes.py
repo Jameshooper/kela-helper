@@ -1,12 +1,12 @@
 import re
 
-from conftest import make_client
+from conftest import app_store, make_client, profile_store, sealer_for
 from kelahelper.applications import ApplicationStore, Field
 
 
 def store(tmp_path):
     d = tmp_path / "data"
-    return ApplicationStore(d / "applications.db", d / "originals")
+    return app_store(tmp_path)
 
 
 def add(tmp_path, pid="me", originals=None):
@@ -62,7 +62,7 @@ def test_delete_application(tmp_path):
 def test_download_original(tmp_path):
     client, _ = make_client(tmp_path)
     photo = tmp_path / "in-1.jpg"
-    photo.write_bytes(b"\xff\xd8photo")
+    photo.write_bytes(sealer_for(tmp_path).seal(b"\xff\xd8photo"))  # pending uploads are sealed
     i = add(tmp_path, originals=[photo])
     html = client.get(f"applications/{i}").get_data(as_text=True)
     assert f'href="{i}/original/page-1.jpg"' in html

@@ -1,6 +1,6 @@
 import re
 
-from conftest import make_client
+from conftest import app_store, make_client, profile_store, sealer_for
 
 PAGES = ["/", "forms", "forms?q=matkakorvaus", "forms?q=seepra", "profile", "scan", "mcp-token", "travel"]
 
@@ -85,7 +85,7 @@ def test_profile_page_with_two_profiles_selects_and_deletes_the_active_one(tmp_p
     from kelahelper.profiles import ProfileStore
     client, _ = make_client(tmp_path)
     client.post("profiles/new", data={"label": "Alex"})
-    pid = next(i for i, l in ProfileStore(tmp_path / "data").list() if l == "Alex")
+    pid = next(i for i, l in profile_store(tmp_path).list() if l == "Alex")
     client.post("profiles/select", data={"id": pid})
     html = client.get("profile").get_data(as_text=True)
     assert f'<option value="{pid}" selected>Alex</option>' in html
@@ -133,7 +133,7 @@ def test_application_page_links_climb_to_root(tmp_path):
     from kelahelper.applications import ApplicationStore, Field
     client, _ = make_client(tmp_path)
     d = tmp_path / "data"
-    i = ApplicationStore(d / "applications.db", d / "originals").add(
+    i = app_store(tmp_path).add(
         "me", "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
     html = client.get(f"applications/{i}").get_data(as_text=True)
     assert 'href="../profile"' in html and 'href="../forms"' in html
