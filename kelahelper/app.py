@@ -112,7 +112,7 @@ def create_app(
 
     @app.get("/")
     def home():
-        return render_template("home.html", due=tracker.due_soon(today()))
+        return render_template("home.html", due=tracker.due_soon(today()), profiles=profiles.list(), active=active_id())
 
     @app.route("/profile", methods=["GET", "POST"])
     def profile():
@@ -127,7 +127,8 @@ def create_app(
         pid = request.form.get("id", "")
         if profiles.has(pid):
             session["profile"] = pid
-        return redirect("../profile")
+        nxt = request.form.get("next", "profile")
+        return redirect(rel(nxt if nxt in ("", "profile", "scan") else "profile"))
 
     @app.post("/profiles/new")
     def profiles_new():

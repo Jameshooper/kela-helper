@@ -106,3 +106,24 @@ def test_current_menu_label_uses_the_readable_link_colour(tmp_path):
     client, _ = make_client(tmp_path)
     html = client.get("forms").get_data(as_text=True)
     assert ".nav a[aria-current=page]{color:var(--link)}" in html
+
+
+def test_home_has_person_picker_with_active_selected(tmp_path):
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    html = client.get("/").get_data(as_text=True)
+    assert 'action="profiles/select"' in html
+    assert '<option value="anna" selected' in html
+
+
+def test_select_from_home_returns_home(tmp_path):
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    r = client.post("profiles/select", data={"id": "me", "next": ""})
+    assert r.headers["Location"] in ("../", "./")
+
+
+def test_select_ignores_unknown_next(tmp_path):
+    client, _ = make_client(tmp_path)
+    r = client.post("profiles/select", data={"id": "me", "next": "https://evil.example"})
+    assert r.headers["Location"].endswith("profile")

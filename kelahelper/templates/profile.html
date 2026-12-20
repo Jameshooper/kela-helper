@@ -1,13 +1,10 @@
 {% extends "base.html" %}
 {% set nav_page = "profile" %}
+{% from "_person_picker.html" import person_picker with context %}
 {% block heading %}Profile{% endblock %}
 {% block body %}
 <section class="card">
-  <form method="post" action="profiles/select">
-    <label for="pid">Person</label>
-    <select id="pid" name="id" onchange="this.form.submit()">{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
-    <noscript><button class="btn">Switch</button></noscript>
-  </form>
+  {{ person_picker(profiles, active, "profile") }}
   <form method="post" action="profiles/new" class="inline">
     <input type="text" name="label" placeholder="New profile name, e.g. Alex" aria-label="New profile name">
     <button class="btn">Add</button>
