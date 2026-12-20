@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 from kelahelper.fsutil import write_private
-from kelahelper.profile import Profile, save_profile
+from kelahelper.profile import Profile
+from kelahelper.profiles import ProfileStore
+from kelahelper.vault import Sealer
 
 
 def test_write_private_is_owner_only_and_leaves_no_temp_files(tmp_path: Path):
@@ -26,9 +28,10 @@ def test_failed_replace_keeps_old_file_and_cleans_temp(tmp_path: Path, monkeypat
 
 
 def test_save_profile_is_atomic(tmp_path: Path, monkeypatch):
-    f = tmp_path / "profile.json"
-    save_profile(Profile(first_name="Old"), f)
+    sealer = Sealer(bytes(32))
+    store = ProfileStore(tmp_path, lambda: sealer)
+    store.save("me", Profile(first_name="Old"))
     monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("boom")))
     with pytest.raises(OSError):
-        save_profile(Profile(first_name="New"), f)
-    assert "Old" in f.read_text(encoding="utf-8")
+        store.save("me", Profile(first_name="New"))
+    assert store.load("me").first_name == "Old"

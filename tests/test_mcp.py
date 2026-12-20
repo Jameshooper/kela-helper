@@ -28,9 +28,14 @@ def fake_fetch(url, dest):
     c.save()
 
 
+def make_token(client):
+    import re
+    return re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token").get_data(as_text=True)).group(0)
+
+
 def setup(tmp_path, fetch=None):
     client, _ = make_client(tmp_path, fetch=fetch)
-    token = new_token(tmp_path / "data")
+    token = make_token(client)
     anon = client.application.test_client()  # no PIN session: MCP uses its own token
     return client, anon, token
 
@@ -127,3 +132,21 @@ def test_prepare_form_says_matching_is_a_guess(tmp_path):
     _, anon, token = setup(tmp_path, fetch=fake_fetch)
     r = call(anon, token, "prepare_form", {"form_code": "SV4", "profile_id": "me"})
     assert "check" in r["note"].lower()
+
+
+def test_mcp_tools_work_with_new_token_while_app_is_locked(tmp_path):
+    client, anon, token = setup(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    client.application.extensions["kela"]["vault"].lock()
+    assert {"id": "anna", "name": "Anna"} in call(anon, token, "list_profiles")
+    assert client.get("profile").status_code == 302  # the browser session is still locked
+
+
+def test_old_token_without_wrap_gets_clear_error(tmp_path):
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    token = new_token(tmp_path / "data")  # made by 0.2: only its hash exists, no key wrap
+    anon = client.application.test_client()
+    assert isinstance(call(anon, token, "find_forms", {"query": "SV4"}), list)
+    r = rpc(anon, token, "tools/call", {"name": "list_profiles", "arguments": {}}).get_json()["result"]
+    assert r["isError"] and "Make a new token on the Connect page" in r["content"][0]["text"]

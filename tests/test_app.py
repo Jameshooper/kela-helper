@@ -160,6 +160,9 @@ def test_filled_pdfs_are_private_and_old_ones_removed(tmp_path: Path, blank_form
     files = list(filled.glob("SV4-*.pdf"))
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
     assert stat.S_IMODE(filled.stat().st_mode) == 0o700
+    assert files[0].read_bytes().startswith(b"KH1")  # sealed on disk
+    r = client.get(f"download/{files[0].name}")
+    assert r.data.startswith(b"%PDF") and "attachment" in r.headers["Content-Disposition"]
 
 
 def test_travel_and_taxi_not_linked_and_profile_named_profile(tmp_path):

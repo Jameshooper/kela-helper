@@ -6,8 +6,6 @@ import threading
 
 from conftest import app_store, make_client, profile_store, sealer_for
 from kelahelper.applications import ApplicationStore, Field
-from kelahelper.profile import load_profile
-from kelahelper.profiles import ProfileStore
 from kelahelper.reader import ReadResult
 
 JPG = b"\xff\xd8\xff\xe0" + b"0" * 100

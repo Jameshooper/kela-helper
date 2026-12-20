@@ -19,6 +19,7 @@ from kelahelper.migrate import encrypt_existing, sealed_data_exists
 from kelahelper.vault import Locked, Sealer, Vault, ram_tmpdir
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
+from kelahelper.fsutil import write_private
 from kelahelper.applications import ApplicationStore, Field
 from kelahelper.autolabel import fold, form_widgets, guess_fields
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
@@ -40,6 +41,7 @@ from kelahelper.travel import TripAnswers, decide_travel
 NOT_CARRIED = ("paivays", "paivamaara", "paikka ja aika", "allekirjoitus", "date", "signature", "pvm")
 DEFAULT_PLAYBOOKS = Path(__file__).resolve().parent.parent / "playbooks"
 FORM_MAX_AGE = 24 * 3600  # re-download the blank form daily so field changes are noticed
+TOKEN_MSG = "Kela helper's data is locked for Claude. Make a new token on the Connect page."
 FILLED_MAX_AGE = 24 * 3600  # filled forms hold personal data: delete after a day
 
 
@@ -62,6 +64,8 @@ def create_app(
     def current_sealer() -> Sealer:
         sealer = g.get("sealer") if has_app_context() else None
         if sealer is None:
+            if has_app_context() and request and request.endpoint == "mcp_endpoint":
+                raise Locked(TOKEN_MSG)
             raise Locked("Kela helper is locked.")
         return sealer
 
@@ -234,6 +238,16 @@ def create_app(
             pass
         return redirect("../../profile")
 
+    def fill_sealed(blank: Path, mapping: dict, prof: Profile, name: str, extra=None) -> list[str]:
+        """Fill in a RAM temp folder, then keep only the sealed copy in filled/."""
+        filled_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(filled_dir, 0o700)
+        with ram_tmpdir() as tmp:
+            out = Path(tmp) / "out.pdf"
+            unfilled = fill_form(blank, mapping, prof, out, extra=extra)
+            write_private(filled_dir / name, current_sealer().seal(out.read_bytes()))
+        return unfilled
+
     def get_blank() -> Path:
         """Cached blank SV 4, refreshed daily; a stale copy is used only if the refresh fails."""
         blank = forms_dir / "SV4e.pdf"
@@ -256,7 +270,7 @@ def create_app(
         for attempt in (1, 2):
             blank = get_blank()
             try:
-                return name, fill_form(blank, SV4_MAPPING, profiles.load(active_id()), filled_dir / name)
+                return name, fill_sealed(blank, SV4_MAPPING, profiles.load(active_id()), name)
             except PyPdfError:
                 blank.unlink(missing_ok=True)  # corrupt cache: download again once
                 if attempt == 2:
@@ -394,7 +408,7 @@ def create_app(
             name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
             mapping = {g.field: g.attr for g in guesses if g.attr}
             extra = previous_answers(entry.code, blank) if request.form.get("use_previous") == "on" else None
-            fill_form(blank, mapping, profiles.load(active_id()), filled_dir / name, extra=extra)
+            fill_sealed(blank, mapping, profiles.load(active_id()), name, extra=extra)
         except (ValueError, OSError, PyPdfError) as exc:
             return render_template("form_preview.html", entry=entry_for(code), lang=lang, error=f"Could not fill the form ({exc}).", rows=[]), 502
         return redirect(f"../../download/{name}")
@@ -559,7 +573,7 @@ def create_app(
         filled_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(filled_dir, 0o700)
         name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
-        fill_form(blank, {g.field: g.attr for g in guesses if g.attr}, prof, filled_dir / name)
+        fill_sealed(blank, {g.field: g.attr for g in guesses if g.attr}, prof, name)
         used = [g for g in guesses if g.attr]
         return {
             "form": entry.code, "language": lang,
@@ -619,8 +633,12 @@ def create_app(
 
     @app.post("/mcp")
     def mcp_endpoint():
-        if not mcpserver.token_ok(data_dir, request.headers.get("Authorization", "")):
+        header = request.headers.get("Authorization", "")
+        if not mcpserver.token_ok(data_dir, header):
             return {"error": "unauthorized"}, 401
+        key = unwrap_token(data_dir, header[7:].strip())
+        if key is not None:  # for this request only; the app's own lock is untouched
+            g.sealer = Sealer(key)
         msg = request.get_json(silent=True)
         if not isinstance(msg, dict):
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400
@@ -629,14 +647,24 @@ def create_app(
 
     @app.route("/mcp-token", methods=["GET", "POST"])
     def mcp_token():
-        token = mcpserver.new_token(data_dir) if request.method == "POST" else None
+        token = None
+        if request.method == "POST":
+            token = mcpserver.new_token(data_dir)
+            wrap_token(data_dir, vault.key(), token)  # Claude's tools can open the data with this token
         return render_template("mcp_token.html", token=token, exists=mcpserver.has_token(data_dir))
 
     @app.get("/download/<path:name>")
     def download(name: str):
         if not name.endswith(".pdf"):
             abort(404)
-        return send_from_directory(filled_dir, name, as_attachment=True)
+        path = filled_dir / name
+        if "/" in name or "\\" in name or name.startswith(".") or not path.is_file():
+            abort(404)
+        try:
+            data = current_sealer().open(path.read_bytes())
+        except ValueError:
+            abort(404)
+        return send_file(BytesIO(data), as_attachment=True, download_name=name, mimetype="application/pdf")
 
     @app.post("/track")
     def track():
