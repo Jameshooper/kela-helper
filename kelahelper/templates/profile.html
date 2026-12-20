@@ -33,4 +33,12 @@
     <button type="submit" class="btn btn-primary">Save</button>
   </div>
 </form>
+<section class="card">
+  <p class="group-title">Applications</p>
+  {% if apps %}
+  <ul class="list">
+  {% for a in apps %}<li><a class="row" href="applications/{{ a.id }}"><span class="badge">{{ display_code(a.form_code) if a.form_code else "?" }}</span><span>{{ titles.get(a.form_code, "Unknown form") }}{% if a.form_date %} · {{ a.form_date | nicedate }}{% endif %}</span></a></li>{% endfor %}
+  </ul>
+  {% else %}<p class="muted">No saved applications yet. <a href="scan">Read an older application</a> to add one.</p>{% endif %}
+</section>
 {% endblock %}

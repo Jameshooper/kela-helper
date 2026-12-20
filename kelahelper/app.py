@@ -73,6 +73,16 @@ def create_app(
         """Relative redirect target, so it works under the HA ingress path prefix."""
         return "../" * (request.path.count("/") - 1) + target
 
+    app.jinja_env.globals["display_code"] = display_code
+
+    @app.template_filter("nicedate")
+    def nicedate(iso: str) -> str:
+        try:
+            d = date.fromisoformat(iso)
+        except (TypeError, ValueError):
+            return ""
+        return f"{d.day} {d.strftime('%b')} {d.year}"
+
     @app.context_processor
     def link_root():
         """root: relative way back to the app root, so template links work at any depth and under the HA ingress prefix."""
@@ -127,7 +137,8 @@ def create_app(
             fields = Profile.__dataclass_fields__
             save_profile(Profile(**{k: request.form.get(k, "").strip() for k in fields}), active_path())
             return redirect("profile")
-        return render_template("profile.html", p=load_profile(active_path()), profiles=profiles.list(), active=active_id())
+        return render_template("profile.html", p=load_profile(active_path()), profiles=profiles.list(), active=active_id(),
+                               apps=store.list_for(active_id()), titles={f.code: f.title() for f in form_index.forms})
 
     @app.post("/profiles/select")
     def profiles_select():
@@ -412,6 +423,33 @@ def create_app(
     def scan_discard(job_id: str):
         jobs.discard(job_id)
         return redirect("../../../scan")
+
+    def stored_data(a) -> dict:
+        return {"id": a.id, "form_code": a.form_code, "form_version": a.form_version, "language": a.language,
+                "form_date": a.form_date, "fields": a.fields, "originals": a.originals}
+
+    @app.route("/applications/<int:app_id>", methods=["GET", "POST"])
+    def application(app_id: int):
+        a = store.get(app_id)
+        if not a:
+            abort(404)
+        if request.method == "POST":
+            person, code, form_date = posted_head()
+            store.update(app_id, profile_id=person, form_code=code, form_date=form_date, values=posted_values(a.fields))
+            return redirect(f"{app_id}")
+        return application_page("stored", stored_data(a), a.profile_id, [], [], f"{app_id}")
+
+    @app.post("/applications/<int:app_id>/delete")
+    def application_delete(app_id: int):
+        store.delete(app_id)
+        return redirect("../../profile")
+
+    @app.get("/applications/<int:app_id>/original/<name>")
+    def application_original(app_id: int, name: str):
+        path = store.original_path(app_id, name)
+        if not path:
+            abort(404)
+        return send_from_directory(path.parent, path.name, as_attachment=True)
 
     def prepare_for(code: str, lang: str, pid: str):
         """Download (cached), match and fill a form for one profile; returns name, filled and missing labels."""
