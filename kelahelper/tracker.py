@@ -45,18 +45,14 @@ class Tracker:
         c.execute("PRAGMA secure_delete=ON")
         return c
 
-    def _blob(self, benefit_id: str, submitted_on: str, deadline: str | None) -> bytes:
+    def blob_for(self, benefit_id: str, submitted_on: str, deadline: str | None) -> bytes:
         data = {"benefit_id": benefit_id, "submitted_on": submitted_on, "deadline": deadline}
         return self.sealer().seal(json.dumps(data).encode("utf-8"))
 
     def add(self, benefit_id: str, submitted_on: date, deadline: date | None) -> int:
-        blob = self._blob(benefit_id, submitted_on.isoformat(), deadline.isoformat() if deadline else None)
+        blob = self.blob_for(benefit_id, submitted_on.isoformat(), deadline.isoformat() if deadline else None)
         with closing(self._conn()) as c, c:
             return int(c.execute("INSERT INTO entries (blob) VALUES (?)", (blob,)).lastrowid)
-
-    def insert_with_id(self, row_id: int, benefit_id: str, submitted_on: str, deadline: str | None) -> None:
-        with closing(self._conn()) as c, c:
-            c.execute("INSERT INTO entries (id, blob) VALUES (?, ?)", (row_id, self._blob(benefit_id, submitted_on, deadline)))
 
     def due_soon(self, today: date, within_days: int = 14) -> list[Row]:
         end = today + timedelta(days=within_days)

@@ -61,7 +61,7 @@ class ApplicationStore:
     def _dir(self, app_id: int) -> Path:
         return self._originals / str(int(app_id))
 
-    def _blob(self, app: Application) -> bytes:
+    def blob_for(self, app: Application) -> bytes:
         data = {k: getattr(app, k) for k in HEAD}
         data["fields"] = [asdict(f) for f in app.fields]
         return self.sealer().seal(json.dumps(data, ensure_ascii=False).encode("utf-8"))
@@ -79,7 +79,7 @@ class ApplicationStore:
         """`originals` are already-sealed files (pending uploads); they are copied as they are."""
         app = Application(0, profile_id, form_code, form_version, language, form_date, created_at, fields=list(fields))
         with closing(self._db()) as db, db:
-            app_id = db.execute("INSERT INTO records (blob) VALUES (?)", (self._blob(app),)).lastrowid
+            app_id = db.execute("INSERT INTO records (blob) VALUES (?)", (self.blob_for(app),)).lastrowid
         if originals:
             self._originals.mkdir(parents=True, exist_ok=True)
             os.chmod(self._originals, 0o700)
@@ -89,11 +89,6 @@ class ApplicationStore:
             for n, src in enumerate(originals, 1):
                 write_private(d / f"page-{n}{Path(src).suffix.lower()}", Path(src).read_bytes())
         return app_id
-
-    def insert_with_id(self, app_id: int, app: Application) -> None:
-        """Used by the migration: keep the old id so the originals folder still matches."""
-        with closing(self._db()) as db, db:
-            db.execute("INSERT INTO records (id, blob) VALUES (?, ?)", (app_id, self._blob(app)))
 
     def get(self, app_id: int) -> Application | None:
         with closing(self._db()) as db:
@@ -120,7 +115,7 @@ class ApplicationStore:
         for f, value in zip(app.fields, values):
             f.value, f.unsure = value, False
         with closing(self._db()) as db, db:
-            db.execute("UPDATE records SET blob=? WHERE id=?", (self._blob(app), app_id))
+            db.execute("UPDATE records SET blob=? WHERE id=?", (self.blob_for(app), app_id))
 
     def delete(self, app_id: int) -> None:
         with closing(self._db()) as db, db:
