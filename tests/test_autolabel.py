@@ -104,3 +104,8 @@ def test_form_widgets_uses_kela_style_on_value_as_label(tmp_path):
     w.write(str(out))
     cb = next(x for x in form_widgets(out) if x.name == "CB 101")
     assert cb.on_value == "/Sairaus, raskaus tai synnytys." and cb.label == "Sairaus, raskaus tai synnytys."
+
+
+def test_on_value_label_decodes_windows_dash():
+    from kelahelper.autolabel import clean_label
+    assert clean_label("Todistus \x96 Matkakorvausta varten") == "Todistus – Matkakorvausta varten"

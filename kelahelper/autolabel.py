@@ -158,6 +158,11 @@ def _all_widgets(pdf: Path):
             yield i, str(name), str(ft), int(ff or 0), rect, a
 
 
+def clean_label(text: str) -> str:
+    """PDF names carry Windows-1252 bytes (e.g. 0x96 for an en dash); show them as the characters meant."""
+    return "".join(bytes([ord(c)]).decode("cp1252", "ignore") if 0x80 <= ord(c) <= 0x9F else c for c in text).strip()
+
+
 def right_label(rect, rows) -> str:
     """The printed line just right of a tick box on the same row."""
     x0, y0, x1, y1 = rect
@@ -180,7 +185,7 @@ def form_widgets(pdf: Path) -> list[Widget]:
             continue
         ap = (annot.get("/AP") or {}).get("/N") or {}
         on = next((str(k) for k in ap.keys() if str(k) != "/Off"), "/Yes")
-        label = on[1:].strip() if on.lower() not in GENERIC_ON and len(on) > 4 else ""
+        label = clean_label(on[1:]) if on.lower() not in GENERIC_ON and len(on) > 4 else ""
         if not label:
             label = right_label(rect, rows.get(page, [])) or (nearby_labels(rect, rows.get(page, [])) or [""])[0]
         out.append(Widget(page, name, "check", rect, label, on))
