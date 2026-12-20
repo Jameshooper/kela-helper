@@ -3,6 +3,8 @@
 {% block body %}
 {% if error %}<p class="warn">{{ error }}</p>{% endif %}
 <form method="post" class="card"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label for="profile">Who is the trip for?</label>
+  <select id="profile" name="profile">{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <label for="mode">How are you travelling?</label>
   <select id="mode" name="mode"><option value="taxi">Taxi (Kela taxi)</option><option value="own_car" selected>Own car</option><option value="public">Public transport</option></select>
   <label for="provider">Where is the treatment?</label>

@@ -100,22 +100,38 @@ const ok = (name, pass, detail = "") => { results.push({ name, pass: !!pass, det
   const prev = await text();
   ok("preview: name, ID, phone, e-mail, IBAN will fill", (prev.match(/will fill/g) || []).length >= 5, String((prev.match(/will fill/g) || []).length));
   ok("preview offers the earlier SV 4", prev.includes("Also using your SV 4"));
-  const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#fill button")]);
+  ok("preview asks who the form is for, defaulting to the current person", (await page.inputValue("#fill-for")) === newPid);
+  await Promise.all([page.waitForNavigation(), page.selectOption("#fill-for", "me")]);
+  ok("choosing another person shows their (empty) details", (await page.inputValue("#p_personal_id")) === "" && (await text()).includes("Details for Me"));
+  await Promise.all([page.waitForNavigation(), page.selectOption("#fill-for", newPid)]);
+  ok("details of the chosen person are editable", /^\d{6}-9\d{2}[0-9A-Y]$/.test(await page.inputValue("#p_personal_id")));
+  await page.fill("#p_iban", "FI00 bad");
+  await page.click("#fill button"); await page.waitForLoadState();
+  ok("a wrong IBAN typed on the form is refused, nothing saved", (await text()).includes("Please check: Bank account") && (await page.inputValue("#p_iban")) === "FI00 bad");
+  await page.fill("#p_iban", "FI2112345600000785");
+  if (await page.$("#p_address")) await page.fill("#p_address", "Testikatu 1, 33100 Tampere");
+  await page.click("#fill button");
+  await page.waitForURL(/applications\/\d+\?filled=/);
+  ok("Fill in and save keeps the form as the person's application", (await text()).includes("saved to Testi (child)'s applications"));
+  const href = await page.getAttribute("a:has-text('Open the filled form')", "href");
+  ok("the filled form opens in its own viewer (a way back to the app)", (await page.getAttribute("a:has-text('Open the filled form')", "target")) === "_blank");
   const filled = path.join(OUT, "filled_sv4.pdf");
-  await dl.saveAs(filled);
-  ok("Fill and download gives a PDF", fs.readFileSync(filled).slice(0, 4).toString() === "%PDF");
+  fs.writeFileSync(filled, await (await page.request.get(new URL(href, page.url()).href)).body());
+  ok("the filled form is a PDF", fs.readFileSync(filled).slice(0, 4).toString() === "%PDF");
 
   // 7. Travel route: SV 4 prefilled, deadline tracking
   await go("/travel");
+  ok("travel asks who the trip is for", (await page.inputValue("#profile")) === newPid);
   await page.selectOption("#mode", "own_car"); await page.fill("#one_way_km", "42");
   await page.click("button[type=submit]");
   const res = await text();
   ok("travel advice shown", res.includes("What to do") && res.includes("0.33"));
-  const sv4link = await page.$("a:has-text('Download the pre-filled SV 4')");
+  const sv4link = await page.$("a:has-text('Download the SV 4 pre-filled for')");
   ok("travel page offers the pre-filled SV 4", !!sv4link);
   if (sv4link) {
-    const [d2] = await Promise.all([page.waitForEvent("download"), sv4link.click()]);
-    await d2.saveAs(path.join(OUT, "travel_sv4.pdf"));
+    ok("travel SV 4 opens in its own viewer", (await sv4link.getAttribute("target")) === "_blank");
+    const h = await sv4link.getAttribute("href");
+    fs.writeFileSync(path.join(OUT, "travel_sv4.pdf"), await (await page.request.get(new URL(h, page.url()).href)).body());
   }
   await page.fill("#paid_on", "2026-11-03");
   await page.click("form[action=track] button");

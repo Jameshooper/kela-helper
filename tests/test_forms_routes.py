@@ -3,7 +3,7 @@ import shutil
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
-from conftest import app_store, make_client, profile_store, sealer_for
+from conftest import app_store, filled_download, make_client, profile_store, sealer_for
 
 
 def make_pdf(path):
@@ -48,7 +48,7 @@ def test_preview_downloads_finnish_form_by_default_and_lists_matches(tmp_path):
     html = client.get("forms/SV4").get_data(as_text=True)
     assert calls == ["https://www.kela.fi/api/benefit-forms/SV4.pdf"]
     assert "Henkilötunnus" in html and "Matkapäivä" not in html and "1 other field" in html
-    assert "will fill" in html and "010190-123A" not in html  # values are never echoed
+    assert "will fill" in html and 'name="p_personal_id" value="010190-123A"' in html  # editable before filling
 
 
 def test_preview_english_uses_english_url(tmp_path):
@@ -63,10 +63,8 @@ def test_fill_writes_matched_fields_only(tmp_path):
     save_id(client)
     r = client.post("forms/SV4/fill", data={"lang": "fi"})
     assert r.status_code == 302
-    assert r.headers["Location"].startswith("../../download/")
-    pdf = client.get(r.headers["Location"].replace("../..", ""))
     out = tmp_path / "o.pdf"
-    out.write_bytes(pdf.data)
+    out.write_bytes(filled_download(client, r))
     f = PdfReader(out).get_fields()
     assert f["TX 1"].get("/V") == "010190-123A" and not f["TX 2"].get("/V")
 
@@ -114,7 +112,7 @@ def test_preview_marks_filled_and_empty_rows(tmp_path):
     save_id(client)
     html = client.get("forms/SV4").get_data(as_text=True)
     assert 'class="ok"' in html and "will fill" in html
-    assert 'class="btn btn-primary"' in html and "Fill and download" in html
+    assert 'class="btn btn-primary"' in html and "Fill in and save" in html
 
 
 def test_form_page_links_to_upload_filled_copy(tmp_path, blank_form):
@@ -152,7 +150,7 @@ def _store_previous(tmp_path, pid="me"):
 def _filled(client, tmp_path, **data):
     r = client.post("forms/SV4/fill", data={"lang": "fi", **data})
     out = tmp_path / "o.pdf"
-    out.write_bytes(client.get(r.headers["Location"].replace("../..", "")).data)
+    out.write_bytes(filled_download(client, r))
     return {k: v.get("/V") for k, v in (PdfReader(out).get_fields() or {}).items()}
 
 
@@ -202,3 +200,135 @@ def test_previous_skips_dates_signatures_and_unsure_values(tmp_path):
     v = _filled(client, tmp_path, use_previous="on")
     assert v["TX 102"] == "Virtanen Anna"
     assert not v.get("TX 101") and not v.get("TX 103") and v.get("CB 101") in (None, "/Off")
+
+
+def _two_people(client, tmp_path):
+    from conftest import pid_of
+    save_id(client)  # "Me"
+    client.post("profiles/new", data={"label": "Anna"})
+    anna = pid_of(tmp_path, "Anna")
+    client.post("profile", data={"personal_id": "020202A934J", "first_name": "Anna"})
+    client.post("profiles/select", data={"id": "me"})
+    return anna
+
+
+def test_preview_asks_who_the_form_is_for(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    anna = _two_people(client, tmp_path)
+    html = client.get("forms/SV4").get_data(as_text=True)
+    assert "Fill in for" in html and 'name="profile"' in html and "Anna" in html
+    assert '<option value="me" selected>' in html  # the current person by default
+    html = client.get(f"forms/SV4?profile={anna}").get_data(as_text=True)
+    assert f'<option value="{anna}" selected>' in html
+    assert f'<input type="hidden" name="profile" value="{anna}">' in html  # Fill uses the chosen person
+
+
+def test_fill_uses_the_chosen_person_not_the_current_one(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    anna = _two_people(client, tmp_path)
+    assert _filled(client, tmp_path, profile=anna)["TX 101"] == "020202A934J"
+    assert _filled(client, tmp_path, profile="me")["TX 101"] == "010190-123A"
+
+
+def test_previous_answers_follow_the_chosen_person(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    anna = _two_people(client, tmp_path)
+    _store_previous(tmp_path, pid=anna)
+    assert "Also using" not in client.get("forms/SV4?profile=me").get_data(as_text=True)
+    assert "Also using" in client.get(f"forms/SV4?profile={anna}").get_data(as_text=True)
+    assert _filled(client, tmp_path, profile=anna, use_previous="on")["CB 101"] == "/Yes"
+
+
+def test_unknown_person_is_refused(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    assert client.get("forms/SV4?profile=nobody").status_code == 400
+    assert client.post("forms/SV4/fill", data={"lang": "fi", "profile": "nobody"}).status_code == 400
+
+
+def test_travel_asks_who_the_trip_is_for(tmp_path):
+    import re
+    fetch = _fixture_fetch(tmp_path)
+
+    def sv4(url, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        c = canvas.Canvas(str(dest))
+        c.acroForm.textfield(name="TX 1000", x=50, y=700, width=200, height=22)
+        c.showPage()
+        c.save()
+
+    client, _ = make_client(tmp_path, fetch=sv4)
+    anna = _two_people(client, tmp_path)
+    assert 'name="profile"' in client.get("travel").get_data(as_text=True)
+    html = client.post("travel", data={"profile": anna, "mode": "own_car", "provider": "public", "one_way_km": "42",
+                                       "treatment_kela_reimbursable": "on"}).get_data(as_text=True)
+    assert "pre-filled for Anna" in html
+    out = tmp_path / "t.pdf"
+    out.write_bytes(client.get("download/" + re.search(r'href="download/([^"]+)"', html).group(1)).data)
+    assert PdfReader(out).get_fields()["TX 1000"].get("/V") == "020202A934J"
+
+
+def test_details_typed_on_the_form_page_are_saved_to_the_profile(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    html = client.get("forms/SV4").get_data(as_text=True)
+    assert 'name="p_personal_id"' in html and "Details for Me" in html
+    r = client.post("forms/SV4/fill", data={"lang": "fi", "profile": "me", "p_personal_id": "010190-9123"})
+    assert "profile=1" in r.headers["Location"]
+    assert profile_store(tmp_path).load("me").personal_id == "010190-9123"
+    out = tmp_path / "o.pdf"
+    out.write_bytes(filled_download(client, r))
+    assert PdfReader(out).get_fields()["TX 101"].get("/V") == "010190-9123"
+
+
+def test_invalid_detail_is_refused_and_nothing_is_saved(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    r = client.post("forms/SV4/fill", data={"lang": "fi", "profile": "me", "p_personal_id": "010190-1234"})
+    html = r.get_data(as_text=True)
+    assert r.status_code == 400 and "Please check: Personal identity code" in html
+    assert 'value="010190-1234"' in html  # what was typed is shown again
+    assert profile_store(tmp_path).load("me").personal_id == ""
+    assert app_store(tmp_path).list_for("me") == []
+
+
+def test_filled_form_is_saved_as_an_application_of_that_person(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    anna = _two_people(client, tmp_path)
+    r = client.post("forms/SV4/fill", data={"lang": "fi", "profile": anna})
+    apps = app_store(tmp_path).list_for(anna)
+    assert len(apps) == 1 and apps[0].form_code == "SV4" and app_store(tmp_path).list_for("me") == []
+    assert next(f for f in apps[0].fields if f.name == "TX 101").value == "020202A934J"
+    page = client.get(r.headers["Location"].replace("../../", "")).get_data(as_text=True)
+    assert "saved to Anna's applications" in page and "Open the filled form" in page
+    assert "SV 4" in client.get("profile").get_data(as_text=True)  # listed on Anna's Profile page
+
+
+def test_saved_fill_is_offered_as_previous_answers_next_time(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    save_id(client)
+    _store_previous(tmp_path)
+    client.post("forms/SV4/fill", data={"lang": "fi", "profile": "me", "use_previous": "on"})
+    latest = app_store(tmp_path).latest_for("me", "SV4")
+    assert next(f for f in latest.fields if f.name == "CB 101|/Yes").value == "on"
+
+
+def test_travel_sv4_is_saved_as_an_application(tmp_path):
+    def sv4(url, dest):
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        c = canvas.Canvas(str(dest))
+        c.acroForm.textfield(name="TX 1000", x=50, y=700, width=200, height=22)
+        c.showPage()
+        c.save()
+
+    client, _ = make_client(tmp_path, fetch=sv4)
+    save_id(client)
+    client.post("travel", data={"profile": "me", "mode": "own_car", "provider": "public", "one_way_km": "42",
+                                "treatment_kela_reimbursable": "on"})
+    apps = app_store(tmp_path).list_for("me")
+    assert len(apps) == 1 and apps[0].form_code == "SV4"
+
+
+def test_after_a_typing_error_the_page_still_points_at_the_right_addresses(tmp_path):
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    html = client.post("forms/SV4/fill", data={"lang": "fi", "profile": "me", "p_personal_id": "bad"}).get_data(as_text=True)
+    assert 'action="../../forms/SV4/fill"' in html and 'action="../../forms/SV4"' in html
+    html = client.get("forms/SV4").get_data(as_text=True)
+    assert 'action="../forms/SV4/fill"' in html

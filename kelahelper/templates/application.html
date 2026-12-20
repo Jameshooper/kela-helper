@@ -2,6 +2,9 @@
 {% set nav_page = "profile" if mode == "stored" else None %}
 {% block heading %}{% if a.form_code %}<span class="badge">{{ display_code(a.form_code) }}</span> {{ entry.title(a.language) if entry else "" }}{% else %}Check what was read{% endif %}{% endblock %}
 {% block body %}
+{% if filled %}<div class="note" role="status"><p>Filled in and saved to {{ (profiles|selectattr(0, "equalto", person)|first)[1] }}'s applications{% if profile_updated %}, and the new details were saved to the profile{% endif %}. Check it before you send it to Kela.</p>
+<a class="btn btn-primary" href="{{ root }}download/{{ filled }}" target="_blank" rel="noopener">Open the filled form</a></div>
+{% endif %}
 {% if saved == "profile" %}<p class="note" role="status">Saved, and the profile was updated.</p>{% elif saved %}<p class="note" role="status">Saved.</p>{% endif %}
 {% for n in notes %}<p class="warn">{{ n }}</p>{% endfor %}
 {% if mode == "review" %}<p class="muted">Nothing is saved yet. Check each value against your paper copy, fix or fill anything, then save.</p>{% endif %}

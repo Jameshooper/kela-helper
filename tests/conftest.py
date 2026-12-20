@@ -114,3 +114,13 @@ def profile_store(tmp_path):
 def pid_of(tmp_path, label):
     """The (random) id of the profile with this name."""
     return next(i for i, l in profile_store(tmp_path).list() if l == label)
+
+
+def filled_download(client, response):
+    """Fill now saves the form and opens it as an application; this follows that to the PDF's bytes."""
+    import re
+    loc = response.headers["Location"]
+    assert re.match(r"\.\./\.\./applications/\d+\?filled=", loc), loc
+    page = client.get(loc.replace("../../", "")).get_data(as_text=True)
+    name = re.search(r'href="(?:\.\./)*download/([^"]+)"', page).group(1)
+    return client.get(f"download/{name}").data
