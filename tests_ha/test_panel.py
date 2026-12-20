@@ -60,6 +60,13 @@ def test_launch_script_uses_kela_marker_and_page():
     assert '"/kela"' in js and '"kela-app"' in js and "koti" not in js.lower()
 
 
+def test_launch_script_redraws_the_kela_frame_only():
+    js = (WWW / "app-launch.js").read_text(encoding="utf-8")
+    # The fade-in is turned off and the frame redrawn, on the Kela page only.
+    assert 'frame.style.transition = "none"' in js and "translateZ(0)" in js
+    assert '"ha-panel-app"' in js and "visibilitychange" in js and "onKelaPage()" in js
+
+
 def test_home_screen_page_and_manifest():
     html = (WWW / "app.html").read_text(encoding="utf-8")
     assert 'localStorage.setItem("kela-app", "1")' in html and 'location.replace("/kela")' in html
