@@ -7,7 +7,7 @@ ADDON = Path("addon")
 
 
 def config() -> dict:
-    return yaml.safe_load((ADDON / "config.yaml").read_text(encoding="utf-8"))
+    return yaml.safe_load((ADDON / "addon-config.yaml").read_text(encoding="utf-8"))
 
 
 def test_config_enables_ingress_on_8099():
