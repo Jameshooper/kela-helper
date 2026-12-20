@@ -53,6 +53,7 @@
     - `.open(key: bytes) -> str`: returns a new epoch from `secrets.token_hex(16)`;
     - `.sealer(epoch: str | None) -> Sealer | None`: checks the epoch and the idle time, then touches;
     - `.current() -> Sealer | None`: no epoch check and no touch; used by tests and by the migration right after unlock;
+    - `.key() -> bytes | None`: the raw key, used only to re-wrap it in `/mcp-token` and `/recovery-code`;
     - `.lock() -> None`;
     - `.unlocked() -> bool`.
   - The vault uses a `threading.Lock` around the key, epoch and last-touch values.
