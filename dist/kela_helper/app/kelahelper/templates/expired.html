@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block heading %}Please try again{% endblock %}
+{% block body %}
+<p class="warn">This page was open too long or came from somewhere else, so nothing was changed.</p>
+<a class="btn btn-primary" href="{{ root or './' }}">Back to Kela helper</a>
+{% endblock %}

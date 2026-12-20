@@ -5,14 +5,16 @@
 {% block body %}
 <section class="card">
   {{ person_picker(profiles, active, "profile") }}
-  <form method="post" action="profiles/new" class="inline">
+  <form method="post" action="profiles/new" class="inline"><input type="hidden" name="csrf" value="{{ csrf_token }}">
     <input type="text" name="label" placeholder="New profile name, e.g. Alex" aria-label="New profile name">
     <button class="btn">Add</button>
   </form>
-  {% if profiles|length > 1 %}<form method="post" action="profiles/{{ active }}/delete" onsubmit="return confirm('Delete this profile and its details?')"><button class="btn btn-quiet">Delete this profile</button></form>{% endif %}
+  {% if profiles|length > 1 %}<form method="post" action="profiles/{{ active }}/delete" data-confirm="Delete this profile and its details?"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet">Delete this profile</button></form>{% endif %}
 </section>
-<p class="muted">Stored only on this server. Used to pre-fill Kela forms.</p>
-<form method="post">
+{% if saved %}<p class="note" role="status">Saved.</p>{% endif %}
+{% if notice == "name" %}<p class="warn">Please give the new profile a name.</p>{% elif notice == "last" %}<p class="warn">The last profile cannot be deleted.</p>{% endif %}
+<p class="muted">Stored only on this server, encrypted. Used to pre-fill Kela forms.</p>
+<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <section class="card">
     <p class="group-title">Name and ID</p>
     <label for="first_name">First name</label><input type="text" id="first_name" name="first_name" value="{{ p.first_name }}" autocomplete="given-name">

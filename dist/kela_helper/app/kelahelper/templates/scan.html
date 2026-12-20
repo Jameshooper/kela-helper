@@ -8,7 +8,7 @@
   <p>Saving to: <strong>{{ who }}</strong></p>
   <details><summary>Change</summary>{{ person_picker(profiles, active, "scan") }}</details>
 </section>
-<form method="post" action="scan" enctype="multipart/form-data" class="card" id="upload">
+<form method="post" action="scan" enctype="multipart/form-data" class="card" id="upload"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <label for="form">Which form is this?</label>
   <input type="text" id="form" name="form" list="form-list" value="{{ form }}" placeholder="Recognise it for me" autocomplete="off">
   <datalist id="form-list">{% for o in options %}<option value="{{ o }}">{% endfor %}</datalist>
@@ -19,16 +19,8 @@
   <label for="file">Photos or PDF</label>
   <input type="file" id="file" name="file" multiple accept="application/pdf,image/png,image/jpeg" required>
   <p class="muted">One photo per page, in page order. Up to 6 files.</p>
-  <label class="check"><input type="checkbox" name="keep" checked> Keep the original file</label>
-  <p class="muted">The values you save are kept on this Home Assistant, and the original file too if you leave “Keep the original file” on.</p>
-  <button class="btn btn-primary" id="read-btn"><span class="spinner" hidden></span><span class="btn-label">Read it</span></button>
+  <label class="check"><input type="checkbox" name="keep"> Also keep the original file</label>
+  <p class="muted">The values you save are kept, encrypted, on this Home Assistant. The original file is kept too only if you tick the box above.</p>
+  <button class="btn btn-primary" id="read-btn" data-busy="Reading your file…"><span class="spinner" hidden></span><span class="btn-label">Read it</span></button>
 </form>
-<script>
-document.getElementById("upload").addEventListener("submit", function () {
-  var b = document.getElementById("read-btn");
-  b.disabled = true;
-  b.querySelector(".spinner").hidden = false;
-  b.querySelector(".btn-label").textContent = "Reading your file…";
-});
-</script>
 {% endblock %}

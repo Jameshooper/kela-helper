@@ -29,11 +29,11 @@ class ProfileStore:
     def _read(self) -> dict[str, str]:
         if not self._index_path.exists():
             return {"me": "Me"}
-        return json.loads(self.sealer().open(self._index_path.read_bytes()))
+        return json.loads(self.sealer().open(self._index_path.read_bytes(), "profiles/index.json"))
 
     def _write(self, index: dict[str, str]) -> None:
         data = json.dumps(index, ensure_ascii=False, indent=1).encode("utf-8")
-        write_private(self._index_path, self.sealer().seal(data))
+        write_private(self._index_path, self.sealer().seal(data, "profiles/index.json"))
 
     def list(self) -> list[tuple[str, str]]:
         return list(self._read().items())
@@ -51,10 +51,10 @@ class ProfileStore:
 
     def load(self, pid: str) -> Profile:
         path = self.path(pid)
-        return profile_from_json(self.sealer().open(path.read_bytes())) if path.exists() else Profile()
+        return profile_from_json(self.sealer().open(path.read_bytes(), f"profiles/{pid}.json")) if path.exists() else Profile()
 
     def save(self, pid: str, profile: Profile) -> None:
-        write_private(self.path(pid), self.sealer().seal(profile_to_json(profile)))
+        write_private(self.path(pid), self.sealer().seal(profile_to_json(profile), f"profiles/{pid}.json"))
 
     def create(self, label: str) -> str:
         label = (label or "").strip()[:60]

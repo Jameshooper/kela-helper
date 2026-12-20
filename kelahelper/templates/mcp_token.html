@@ -1,16 +1,30 @@
 {% extends "base.html" %}
 {% block heading %}Connect Claude{% endblock %}
 {% block body %}
-<p class="muted">This lets Claude find forms, check travel rules and prepare forms through this app. Claude only sees form field names, never your personal details, and it can never submit anything.</p>
+<p class="muted">This lets Claude find forms, check travel rules and prepare forms through this app. Claude sees form field names, never your personal details, and it can never submit anything.</p>
+{% if error %}<p class="warn">{{ error }}</p>{% endif %}
 {% if token %}
 <p class="warn">Copy this token now. It is shown only once.</p>
 <div class="card"><code class="select-all">{{ token }}</code></div>
 <p>Add the app's <code>/mcp</code> address as an MCP server in Claude and use this token as a Bearer token.</p>
 {% else %}
-<div class="note"><p>{{ 'A token exists. Claude can connect.' if exists else 'No token yet, so the connection is off.' }}</p></div>
+<div class="note"><p>{{ 'A token exists. Claude can connect, even while the app is locked.' if exists else 'No token yet, so the connection is off.' }}</p></div>
 {% endif %}
-<form method="post" action="mcp-token"><button class="btn{% if not exists %} btn-primary{% endif %}">{{ 'Make a new token (the old one stops working)' if exists else 'Make a token' }}</button></form>
+<form method="post" action="mcp-token" class="card"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label for="token-pin">Your PIN</label><input type="password" id="token-pin" name="pin" inputmode="numeric" autocomplete="current-password" required>
+  <button class="btn{% if not exists %} btn-primary{% endif %}">{{ 'Make a new token (the old one stops working)' if exists else 'Make a token' }}</button>
+</form>
+{% if exists %}
+<form method="post" action="mcp-token/delete" data-confirm="Disconnect Claude? Its token stops working at once."><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn">Disconnect Claude</button></form>
+{% endif %}
+<form method="post" action="mcp-token/share"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label class="check"><input type="checkbox" name="share" data-autosubmit {% if share %}checked{% endif %}> Show profile names to Claude (otherwise “Profile 1”, “Profile 2”)</label>
+  <noscript><button class="btn">Save</button></noscript>
+</form>
 <h2>Recovery code</h2>
 <p class="muted">If you forget your PIN, the recovery code is the only way to open your saved details. Making a new one stops the old one working.</p>
-<form method="post" action="recovery-code"><button class="btn">Make a new recovery code</button></form>
+<form method="post" action="recovery-code" class="card"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <label for="rc-pin">Your PIN</label><input type="password" id="rc-pin" name="pin" inputmode="numeric" autocomplete="current-password" required>
+  <button class="btn">Make a new recovery code</button>
+</form>
 {% endblock %}

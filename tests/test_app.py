@@ -101,6 +101,20 @@ def test_own_car_rejects_missing_or_invalid_distance(tmp_path: Path, km: str):
     assert r.status_code == 400 and "distance" in r.get_data(as_text=True).lower()
 
 
+@pytest.mark.parametrize("mode", ["taxi", "public", "own_car"])
+@pytest.mark.parametrize("km", ["-5", "5001", "1e9"])
+def test_no_mode_accepts_negative_or_huge_distance(tmp_path: Path, mode: str, km: str):
+    client, _ = make_client(tmp_path)
+    r = client.post("travel", data={**CAR250, "mode": mode, "one_way_km": km})
+    assert r.status_code == 400
+
+
+def test_unknown_mode_or_provider_is_refused(tmp_path: Path):
+    client, _ = make_client(tmp_path)
+    assert client.post("travel", data={**CAR250, "mode": "rocket"}).status_code == 400
+    assert client.post("travel", data={**CAR250, "provider": "x"}).status_code == 400
+
+
 def test_taxi_does_not_need_a_distance(tmp_path: Path):
     client, _ = make_client(tmp_path)
     assert client.post("travel", data={**TAXI, "one_way_km": ""}).status_code == 200
@@ -160,7 +174,7 @@ def test_filled_pdfs_are_private_and_old_ones_removed(tmp_path: Path, blank_form
     files = list(filled.glob("SV4-*.pdf"))
     assert len(files) == 1 and stat.S_IMODE(files[0].stat().st_mode) == 0o600
     assert stat.S_IMODE(filled.stat().st_mode) == 0o700
-    assert files[0].read_bytes().startswith(b"KH1")  # sealed on disk
+    assert files[0].read_bytes().startswith(b"KH2")  # sealed on disk
     r = client.get(f"download/{files[0].name}")
     assert r.data.startswith(b"%PDF") and "attachment" in r.headers["Content-Disposition"]
 

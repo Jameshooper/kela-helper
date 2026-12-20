@@ -229,6 +229,7 @@ def test_code_is_found_when_first_photo_is_not_page_one(tmp_path):
     assert r.form_code == "XY1" and next(f for f in r.fields if f.name == "TX 101").value == "131052-308T"
 
 
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
 def test_real_tesseract_reads_typed_boxes_in_a_dim_photo(tmp_path):
     # Typed details on grey, unevenly lit paper: the form's own box lines must not end up in the text.
     from formfixtures import dim_photo

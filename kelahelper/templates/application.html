@@ -2,9 +2,10 @@
 {% set nav_page = "profile" if mode == "stored" else None %}
 {% block heading %}{% if a.form_code %}<span class="badge">{{ display_code(a.form_code) }}</span> {{ entry.title(a.language) if entry else "" }}{% else %}Check what was read{% endif %}{% endblock %}
 {% block body %}
+{% if saved == "profile" %}<p class="note" role="status">Saved, and the profile was updated.</p>{% elif saved %}<p class="note" role="status">Saved.</p>{% endif %}
 {% for n in notes %}<p class="warn">{{ n }}</p>{% endfor %}
 {% if mode == "review" %}<p class="muted">Nothing is saved yet. Check each value against your paper copy, fix or fill anything, then save.</p>{% endif %}
-<form method="post" action="{{ action }}" id="app-form">
+<form method="post" action="{{ action }}" id="app-form"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <section class="card">
     <p class="group-title">Form</p>
     <label for="form_code">Form code</label>
@@ -18,7 +19,7 @@
     {% if a.originals %}<p>Original:{% for o in a.originals %} <a href="{{ a.id }}/original/{{ o }}">{{ o }}</a>{% endfor %}</p>{% endif %}
   </section>
   {% if groups %}
-  <label class="check"><input type="checkbox" onchange="document.getElementById('app-form').classList.toggle('filter-on', this.checked)"> Only show filled and unsure</label>
+  <label class="check"><input type="checkbox" data-filter-toggle="app-form"> Only show filled and unsure</label>
   {% endif %}
   {% for page, items in groups %}
   <section class="card">
@@ -48,8 +49,8 @@
   <div class="sticky-actions"><button class="btn btn-primary">Save</button></div>
 </form>
 {% if mode == "review" %}
-<form method="post" action="{{ action|replace('/save', '/discard') }}"><button class="btn btn-quiet">Discard</button></form>
+<form method="post" action="{{ action|replace('/save', '/discard') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet">Discard</button></form>
 {% else %}
-<form method="post" action="{{ a.id }}/delete" onsubmit="return confirm('Delete this saved application?')"><button class="btn btn-quiet">Delete this application</button></form>
+<form method="post" action="{{ a.id }}/delete" data-confirm="Delete this saved application?"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet">Delete this application</button></form>
 {% endif %}
 {% endblock %}

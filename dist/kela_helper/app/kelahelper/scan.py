@@ -1,19 +1,10 @@
-"""Read personal details out of an older application (PDF or photo) to suggest profile values.
+"""Recognise and check personal details (personal identity code, IBAN, e-mail, phone) in text.
 
 Nothing is stored from here: callers show the candidates and only save what the user confirms.
 """
 from __future__ import annotations
 
 import re
-import subprocess
-import tempfile
-from pathlib import Path
-from typing import Callable
-
-from pypdf import PdfReader
-from pdfminer.high_level import extract_text
-
-from kelahelper.autolabel import guess_fields
 
 PID_CHARS = "0123456789ABCDEFHJKLMNPRSTUVWXY"
 PID_RE = re.compile(r"\b(\d{6})([-+A-FU-Y])(\d{3})([0-9A-Y])\b", re.I)
@@ -57,57 +48,3 @@ def find_candidates(text: str) -> dict[str, str]:
             out["phone"] = m.group(1).strip()
             break
     return out
-
-
-def default_ocr(path: Path) -> str:
-    """OCR a photo or image-only PDF with tesseract (Finnish + English). Empty if unavailable."""
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            images = [str(path)]
-            if Path(path).read_bytes()[:4] == b"%PDF":
-                subprocess.run(["pdftoppm", "-r", "200", "-png", "-l", "4", str(path), f"{tmp}/p"], check=True, timeout=60)
-                images = sorted(str(p) for p in Path(tmp).glob("p*.png"))
-            parts = []
-            for img in images:
-                r = subprocess.run(["tesseract", img, "-", "-l", "fin+eng"], capture_output=True, text=True, timeout=90)
-                parts.append(r.stdout)
-            return "\n".join(parts)
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def _form_values(pdf: Path) -> dict[str, str]:
-    """Values typed into the PDF's own fields, assigned by the printed label next to each field."""
-    try:
-        fields = PdfReader(str(pdf)).get_fields() or {}
-        out: dict[str, str] = {}
-        for g in guess_fields(pdf):
-            v = str((fields.get(g.field) or {}).get("/V") or "").strip()
-            if g.attr and v:
-                out[g.attr] = v
-        return out
-    except Exception:  # unreadable or oddly built PDF: fall back to text
-        return {}
-
-
-def scan_pdf(path: Path, ocr: Callable[[Path], str] = default_ocr) -> dict[str, str]:
-    path = Path(path)
-    found: dict[str, str] = {}
-    is_pdf = path.read_bytes()[:4] == b"%PDF"
-    if is_pdf:
-        found.update(_form_values(path))
-        try:
-            text = extract_text(str(path))
-        except Exception:
-            text = ""
-    else:
-        text = ""
-    if len(text.strip()) < 20:
-        text = text + "\n" + ocr(path)
-    for k, v in find_candidates(text).items():
-        found.setdefault(k, v)
-    if "personal_id" in found and not valid_pid(found["personal_id"]):
-        del found["personal_id"]
-    if "iban" in found and not valid_iban(found["iban"]):
-        del found["iban"]
-    return found

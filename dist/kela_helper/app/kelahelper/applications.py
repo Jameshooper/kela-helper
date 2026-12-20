@@ -61,13 +61,14 @@ class ApplicationStore:
     def _dir(self, app_id: int) -> Path:
         return self._originals / str(int(app_id))
 
-    def blob_for(self, app: Application) -> bytes:
+    def blob_for(self, app: Application, app_id: int | None = None) -> bytes:
         data = {k: getattr(app, k) for k in HEAD}
         data["fields"] = [asdict(f) for f in app.fields]
-        return self.sealer().seal(json.dumps(data, ensure_ascii=False).encode("utf-8"))
+        return self.sealer().seal(json.dumps(data, ensure_ascii=False).encode("utf-8"),
+                                  f"records/{int(app.id if app_id is None else app_id)}")
 
     def _unblob(self, app_id: int, blob: bytes) -> Application:
-        data = json.loads(self.sealer().open(blob))
+        data = json.loads(self.sealer().open(blob, f"records/{int(app_id)}"))
         app = Application(app_id, *(data[k] for k in HEAD))
         app.fields = [Field(**f) for f in data["fields"]]
         d = self._dir(app_id)
@@ -76,18 +77,22 @@ class ApplicationStore:
 
     def add(self, profile_id: str, form_code: str, form_version: str, language: str, form_date: str,
             fields: list[Field], created_at: str, originals: list[Path] | None = None) -> int:
-        """`originals` are already-sealed files (pending uploads); they are copied as they are."""
+        """`originals` are (context, sealed file) pairs from a pending upload; they are resealed for their new place."""
         app = Application(0, profile_id, form_code, form_version, language, form_date, created_at, fields=list(fields))
         with closing(self._db()) as db, db:
-            app_id = db.execute("INSERT INTO records (blob) VALUES (?)", (self.blob_for(app),)).lastrowid
+            app_id = db.execute("INSERT INTO records (blob) VALUES (?)", (b"",)).lastrowid
+            app.id = app_id
+            db.execute("UPDATE records SET blob=? WHERE id=?", (self.blob_for(app), app_id))
         if originals:
             self._originals.mkdir(parents=True, exist_ok=True)
             os.chmod(self._originals, 0o700)
             d = self._dir(app_id)
             d.mkdir(exist_ok=True)
             os.chmod(d, 0o700)
-            for n, src in enumerate(originals, 1):
-                write_private(d / f"page-{n}{Path(src).suffix.lower()}", Path(src).read_bytes())
+            for n, (ctx, src) in enumerate(originals, 1):
+                name = f"page-{n}{Path(src).suffix.lower()}"
+                plain = self.sealer().open(Path(src).read_bytes(), ctx)
+                write_private(d / name, self.sealer().seal(plain, f"originals/{int(app_id)}/{name}"))
         return app_id
 
     def get(self, app_id: int) -> Application | None:
@@ -112,7 +117,7 @@ class ApplicationStore:
         if app is None:
             return
         app.profile_id, app.form_code, app.form_date = profile_id, form_code, form_date
-        for f, value in zip(app.fields, values):
+        for f, value in zip(app.fields, values, strict=False):
             f.value, f.unsure = value, False
         with closing(self._db()) as db, db:
             db.execute("UPDATE records SET blob=? WHERE id=?", (self.blob_for(app), app_id))
@@ -135,4 +140,4 @@ class ApplicationStore:
         app = self.get(app_id)
         if not app or name not in app.originals:
             return None
-        return self.sealer().open((self._dir(app_id) / name).read_bytes())
+        return self.sealer().open((self._dir(app_id) / name).read_bytes(), f"originals/{int(app_id)}/{name}")

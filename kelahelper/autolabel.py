@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pdfminer.high_level import extract_pages
-from pdfminer.layout import LTTextContainer, LTTextLine
+from pdfminer.layout import LTChar, LTTextContainer, LTTextLine
 from pypdf import PdfReader
 
 # profile attribute -> label phrases (folded: lowercase, no accents)
@@ -49,7 +49,8 @@ def _lines(pdf: Path) -> dict[int, list[tuple[float, float, float, float, str]]]
                 for ln in el:
                     if isinstance(ln, LTTextLine) and ln.get_text().strip():
                         x0, y0, x1, y1 = ln.bbox
-                        rows.append((x0, y0, x1, y1, ln.get_text().strip()))
+                        chars = tuple((c.x0, c.x1, c.get_text()) for c in ln if isinstance(c, LTChar))
+                        rows.append((x0, y0, x1, y1, ln.get_text().strip(), chars))
         out[i] = rows
     return out
 
@@ -76,18 +77,37 @@ def _text_widgets(pdf: Path):
             yield i, str(name), (min(r[0], r[2]), min(r[1], r[3]), max(r[0], r[2]), max(r[1], r[3]))
 
 
+def _clip(text: str, chars, x0: float, x1: float) -> str:
+    """The part of a printed line that sits over the widget's width.
+
+    One printed line often labels two boxes side by side ("Henkilötunnus  Sukunimi ja etunimi");
+    each box takes only the words above it."""
+    if not chars:
+        return text
+    kept, last = [], None
+    for cx0, cx1, ch in chars:
+        inside = x0 - 4 <= (cx0 + cx1) / 2 <= x1 + 4
+        if inside:
+            if last is not None and cx0 - last > 3 and kept and kept[-1] != " ":
+                kept.append(" ")
+            kept.append(ch)
+            last = cx1
+    clipped = re.sub(r"\s+", " ", "".join(kept)).strip()
+    return clipped or text
+
+
 def nearby_labels(rect, rows, limit: int = 3) -> list[str]:
     """Printed lines left of / above the widget, nearest first."""
     x0, y0, x1, y1 = rect
     ymid = (y0 + y1) / 2
     found = []
-    for lx0, ly0, lx1, ly1, text in rows:
+    for lx0, ly0, lx1, ly1, text, *rest in rows:
         left_same_row = lx1 <= x0 + 2 and ly0 - 3 <= ymid <= ly1 + 3 and x0 - lx1 < 150
         above = ly0 >= y1 - 2 and ly0 - y1 < 22 and lx0 < x1 and lx1 > x0 - 5
         if not (left_same_row or above):
             continue
         d = (x0 - lx1) if left_same_row else (ly0 - y1) * 1.5
-        found.append((d, text))
+        found.append((d, text if left_same_row else _clip(text, rest[0] if rest else (), x0, x1)))
     return [t for _, t in sorted(found)[:limit]]
 
 
@@ -103,10 +123,26 @@ def match_attr(label: str) -> str | None:
     return best
 
 
+def _row_excluded(rect, widgets, rows) -> bool:
+    """A box on the same row as one labelled for someone else (e.g. "Puolison sukunimi") is theirs too."""
+    x0, y0, x1, y1 = rect
+    for ox0, oy0, ox1, oy1 in widgets:
+        if (ox0, oy0, ox1, oy1) == rect or abs((oy0 + oy1) / 2 - (y0 + y1) / 2) > 4:
+            continue
+        for lab in nearby_labels((ox0, oy0, ox1, oy1), rows, limit=1):
+            if any(e in fold(lab) for e in EXCLUDE):
+                return True
+    return False
+
+
 def guess_fields(pdf: Path) -> list[Guess]:
     rows = _lines(pdf)
+    widgets = list(_text_widgets(pdf))
+    on_page: dict[int, list] = {}
+    for page, _, rect in widgets:
+        on_page.setdefault(page, []).append(rect)
     guesses, used = [], set()
-    for page, name, rect in _text_widgets(pdf):
+    for page, name, rect in widgets:
         labels = nearby_labels(rect, rows.get(page, []))
         label = labels[0] if labels else ""
         attr = None
@@ -115,6 +151,8 @@ def guess_fields(pdf: Path) -> list[Guess]:
             if attr:
                 label = cand
                 break
+        if attr and _row_excluded(rect, on_page[page], rows.get(page, [])):
+            attr = None
         if attr in used:  # first (top-most reading order) widget for an attribute wins
             attr = None
         if attr:
@@ -167,7 +205,7 @@ def right_label(rect, rows) -> str:
     """The printed line just right of a tick box on the same row."""
     x0, y0, x1, y1 = rect
     ymid = (y0 + y1) / 2
-    best = [(lx0 - x1, text) for lx0, ly0, lx1, ly1, text in rows
+    best = [(lx0 - x1, text) for lx0, ly0, lx1, ly1, text, *_ in rows
             if lx0 >= x1 - 2 and lx0 - x1 < 250 and ly0 - 3 <= ymid <= ly1 + 3]
     return min(best)[1] if best else ""
 

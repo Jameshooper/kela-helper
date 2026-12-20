@@ -2,7 +2,7 @@ import json
 
 from reportlab.pdfgen import canvas
 
-from conftest import make_client, pid_of
+from conftest import PIN, make_client, pid_of
 from kelahelper.mcpserver import new_token
 
 
@@ -30,7 +30,7 @@ def fake_fetch(url, dest):
 
 def make_token(client):
     import re
-    return re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token").get_data(as_text=True)).group(0)
+    return re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)).group(0)
 
 
 def setup(tmp_path, fetch=None):
@@ -54,13 +54,13 @@ def test_no_token_issued_means_mcp_is_off(tmp_path):
 
 def test_token_page_shows_token_once_and_new_token_replaces_old(tmp_path):
     client, _ = make_client(tmp_path)
-    html = client.post("mcp-token").get_data(as_text=True)
+    html = client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)
     import re
     t1 = re.search(r"kh_[A-Za-z0-9_-]{20,}", html).group(0)
     assert t1 not in client.get("mcp-token").get_data(as_text=True)
     anon = client.application.test_client()
     assert rpc(anon, t1, "ping").status_code == 200
-    t2 = re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token").get_data(as_text=True)).group(0)
+    t2 = re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)).group(0)
     assert rpc(anon, t1, "ping").status_code == 401 and rpc(anon, t2, "ping").status_code == 200
 
 
@@ -100,7 +100,15 @@ def test_list_profiles_gives_labels_only(tmp_path):
     client, anon, token = setup(tmp_path)
     client.post("profile", data={"personal_id": "131052-308T", "first_name": "Jim"})
     text = json.dumps(call(anon, token, "list_profiles"))
-    assert "Me" in text and "131052" not in text and "Jim" not in text
+    assert "Profile 1" in text and "Me" not in text and "131052" not in text and "Jim" not in text
+
+
+def test_profile_names_reach_claude_only_when_shared(tmp_path):
+    client, anon, token = setup(tmp_path)
+    client.post("mcp-token/share", data={"share": "on"})
+    assert call(anon, token, "list_profiles") == [{"id": "me", "name": "Me"}]
+    client.post("mcp-token/share", data={})
+    assert call(anon, token, "list_profiles") == [{"id": "me", "name": "Profile 1"}]
 
 
 def test_prepare_form_never_returns_profile_values(tmp_path):
@@ -139,7 +147,7 @@ def test_mcp_tools_work_with_new_token_while_app_is_locked(tmp_path):
     client.post("profiles/new", data={"label": "Anna"})
     anna = pid_of(tmp_path, "Anna")
     client.application.extensions["kela"]["vault"].lock()
-    assert {"id": anna, "name": "Anna"} in call(anon, token, "list_profiles")
+    assert {"id": anna, "name": "Profile 2"} in call(anon, token, "list_profiles")
     assert client.get("profile").status_code == 302  # the browser session is still locked
 
 

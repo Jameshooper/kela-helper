@@ -2,20 +2,23 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
 from kelahelper.fsutil import write_private
-from kelahelper.reader import ReadResult
+from kelahelper.reader import ReadResult, TooLarge
 from kelahelper.vault import Locked, Sealer, ram_tmpdir
 
+LOG = logging.getLogger(__name__)
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
 STUCK_AFTER = 600  # a read still "reading" after 10 minutes died with the worker (restart, crash)
 EXT = {b"%PDF": ".pdf", b"\x89PNG": ".png", b"\xff\xd8": ".jpg"}
@@ -37,9 +40,19 @@ class Job:
     files: list[Path] = field(default_factory=list)
     result: ReadResult | None = None
 
+    def sealed_files(self) -> list[tuple[str, Path]]:
+        """(context, path) of each sealed upload, for ApplicationStore.add."""
+        return [(f"jobs/{self.id}/{p.name}", p) for p in self.files]
+
+
+_READER = ThreadPoolExecutor(max_workers=1, thread_name_prefix="kela-read")  # one read at a time, bounded
+
 
 class ScanJobs:
-    """Pending uploads, sealed on disk. A read decrypts them into a RAM temp folder for as long as it runs."""
+    """Pending uploads, sealed on disk. A read decrypts them into a RAM temp folder for as long as it runs.
+
+    Reads run one at a time on a single background thread, so several uploads queue up instead
+    of each starting its own thread and its own copy of the pictures in memory."""
 
     def __init__(self, root: Path, run: Callable[[list[Path], tuple[str, str] | None], ReadResult],
                  sealer: Callable[[], Sealer], background: bool = True):
@@ -54,7 +67,7 @@ class ScanJobs:
         return self.root / job_id if ID_RE.match(job_id or "") else None
 
     def _write(self, d: Path, meta: dict, sealer: Sealer) -> None:
-        data = sealer.seal(json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+        data = sealer.seal(json.dumps(meta, ensure_ascii=False).encode("utf-8"), f"jobs/{d.name}/job.json")
         with self._lock:
             write_private(d / "job.json", data)
 
@@ -62,7 +75,7 @@ class ScanJobs:
         try:
             with self._lock:
                 raw = (d / "job.json").read_bytes()
-            return json.loads(sealer.open(raw))
+            return json.loads(sealer.open(raw, f"jobs/{d.name}/job.json"))
         except (OSError, ValueError):
             return None
 
@@ -82,13 +95,13 @@ class ScanJobs:
         files = []
         for n, (_, data) in enumerate(uploads, 1):
             p = d / f"in-{n}{ext_for(data) or '.bin'}"
-            write_private(p, sealer.seal(data))
+            write_private(p, sealer.seal(data, f"jobs/{job_id}/{p.name}"))
             files.append(p)
         meta = {"profile_id": profile_id, "keep": keep, "form_hint": list(form_hint) if form_hint else None,
                 "status": "reading", "error": "", "created": time.time(), "files": [p.name for p in files], "result": None}
         self._write(d, meta, sealer)
         if self.background:
-            threading.Thread(target=self._work, args=(d, files, form_hint, sealer), daemon=True).start()
+            _READER.submit(self._work, d, files, form_hint, sealer)
         else:
             self._work(d, files, form_hint, sealer)
         return job_id
@@ -100,10 +113,13 @@ class ScanJobs:
                 plain = []
                 for f in files:
                     p = Path(tmp) / f.name
-                    p.write_bytes(sealer.open(f.read_bytes()))
+                    p.write_bytes(sealer.open(f.read_bytes(), f"jobs/{d.name}/{f.name}"))
                     plain.append(p)
                 result, status, error = self.run(plain, hint).to_dict(), "done", ""
-        except Exception:  # the reason may hold paths or personal data: show a plain message
+        except TooLarge as exc:
+            result, status, error = None, "failed", str(exc)
+        except Exception as exc:  # noqa: BLE001 - the reason may hold paths or personal data: log only its type
+            LOG.warning("reading an upload failed: %s", type(exc).__name__)
             result, status, error = None, "failed", "Could not read the file."
         meta = self._read(d, sealer)
         if meta is None:  # discarded while reading

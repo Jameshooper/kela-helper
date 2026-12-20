@@ -1,65 +1,126 @@
 """Flask app: thin routes over the logic modules. All links are relative so HA ingress works."""
 from __future__ import annotations
 
+import json
+import logging
 import math
 import os
+import re
+import secrets
 import time
 import uuid
 from datetime import date, datetime
+from io import BytesIO
 from pathlib import Path
 from typing import Callable
+from zoneinfo import ZoneInfo
 
-from pypdf.errors import PyPdfError
 from flask import Flask, abort, g, has_app_context, redirect, render_template, request, send_file, send_from_directory, session
-from io import BytesIO
+from flask.sessions import SecureCookieSessionInterface
+from pdfminer.psexceptions import PSException
+from pypdf.errors import PyPdfError
 
-from kelahelper.auth import clear_failures, locked_out, pin_is_set, record_failure, session_secret, set_pin, verify_pin
-from kelahelper.keys import create_keys, keys_exist, mark_recovery_shown, new_recovery, recovery_pending, unwrap_pin, unwrap_recovery, unwrap_token, wrap_pin, wrap_token
-from kelahelper.migrate import encrypt_existing, sealed_data_exists
-from kelahelper.vault import Locked, Sealer, Vault, ram_tmpdir
+from kelahelper import mcpserver
+from kelahelper.applications import ApplicationStore, Field
+from kelahelper.auth import (MIN_PIN, attempt_succeeded, begin_attempt, check_new_pin, drop_legacy_hash, legacy_verify,
+                             pin_is_set, session_secret, set_pin)
+from kelahelper.autolabel import fold, form_widgets, guess_fields
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
-from kelahelper.fsutil import write_private
-from kelahelper.applications import ApplicationStore, Field
-from kelahelper.autolabel import fold, form_widgets, guess_fields
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
 from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
+from kelahelper.fsutil import write_private
+from kelahelper.jobs import ScanJobs, ext_for
+from kelahelper.keys import (KeysUnreadable, create_keys, drop_token, keys_exist, mark_recovery_shown, new_recovery,
+                             recovery_pending, unwrap_pin, unwrap_recovery, unwrap_token, wrap_pin, wrap_token)
+from kelahelper.mcpserver import ToolError
+from kelahelper.migrate import encrypt_existing, sealed_data_exists
 from kelahelper.pdffill import fill_form
 from kelahelper.playbooks import is_stale, load_playbook
 from kelahelper.profile import Profile
 from kelahelper.profiles import ProfileStore
-from kelahelper.jobs import ScanJobs, ext_for
 from kelahelper.reader import display_code, read_application
 from kelahelper.scan import EMAIL_RE, PHONE_RE, valid_iban, valid_pid
-import json
-import re
-import tempfile
-from kelahelper import mcpserver
 from kelahelper.tracker import Tracker, claim_deadline
 from kelahelper.travel import TripAnswers, decide_travel
+from kelahelper.vault import Locked, Sealer, Vault, ram_tmpdir
 
-NOT_CARRIED = ("paivays", "paivamaara", "paikka ja aika", "allekirjoitus", "date", "signature", "pvm")
-DEFAULT_PLAYBOOKS = Path(__file__).resolve().parent.parent / "playbooks"
+LOG = logging.getLogger(__name__)
+HELSINKI = ZoneInfo("Europe/Helsinki")
+# per-claim answers that never carry over to a new copy of a form: dates, places and times, signatures, sums
+NOT_CARRIED = ("paivays", "paivamaara", "paiva", "paikka ja aika", "allekirjoitus", "date", "signature", "pvm",
+               "euroa", "euro", "eur", "summa", "amount")
+DEFAULT_PLAYBOOKS = Path(__file__).resolve().parent / "data" / "playbooks"
 FORM_MAX_AGE = 24 * 3600  # re-download the blank form daily so field changes are noticed
-TOKEN_MSG = "Kela helper's data is locked for Claude. Make a new token on the Connect page."
+TOKEN_MSG = "Kela helper's data is locked for Claude. Make a new token on the Connect page."  # nosec B105 - a message
+MIGRATE_FIRST_MSG = "Open Kela helper once with your PIN after the update, then try again."
 FILLED_MAX_AGE = 24 * 3600  # filled forms hold personal data: delete after a day
+MAX_KM = 5000
+BAD_PDF = (PyPdfError, PSException)  # a broken or truncated PDF, as pypdf or pdfminer reports it
+MODES = ("taxi", "own_car", "public")
+PROVIDERS = ("public", "private")
+
+
+def helsinki_today() -> date:
+    return datetime.now(HELSINKI).date()
+
+
+def helsinki_now() -> datetime:
+    return datetime.now(HELSINKI).replace(tzinfo=None)
+
+
+class KelaSessionInterface(SecureCookieSessionInterface):
+    """The session cookie is named for this app and scoped to its own address.
+
+    Under Home Assistant ingress every add-on shares one origin, so a cookie on "/" would reach
+    every other add-on. The ingress prefix (and https) is trusted only from the Supervisor's proxy."""
+
+    def __init__(self, trusted_proxy: str):
+        self.trusted_proxy = trusted_proxy
+
+    def _from_proxy(self) -> bool:
+        return request.remote_addr == self.trusted_proxy
+
+    def get_cookie_name(self, app) -> str:
+        return "kela_helper_session"
+
+    def get_cookie_path(self, app) -> str:
+        prefix = request.headers.get("X-Ingress-Path", "") if self._from_proxy() else ""
+        return (prefix.rstrip("/") if re.fullmatch(r"/[A-Za-z0-9_/.-]*", prefix or "") else "") + "/"
+
+    def get_cookie_secure(self, app) -> bool:
+        if self._from_proxy():
+            return request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip() == "https"
+        return request.is_secure
+
+    def get_cookie_samesite(self, app) -> str:
+        return "Lax"
+
+    def get_cookie_httponly(self, app) -> bool:
+        return True
 
 
 def create_app(
     data_dir: Path,
     fetch: Callable = fetch_blank,
-    today: Callable[[], date] = date.today,
-    now: Callable[[], datetime] = datetime.now,
+    today: Callable[[], date] = helsinki_today,
+    now: Callable[[], datetime] = helsinki_now,
     playbooks_dir: Path = DEFAULT_PLAYBOOKS,
     reader: Callable | None = None,
     background_reads: bool = True,
     clock: Callable[[], float] = time.monotonic,
 ) -> Flask:
+    os.umask(0o077)  # every file and folder this app makes is owner-only
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(data_dir, 0o700)
     filled_dir = data_dir / "filled"
     forms_dir = data_dir / "forms"
+    settings_path = data_dir / "settings.json"
     vault = Vault(clock=clock)
+    trusted_proxy = os.environ.get("KELA_TRUSTED_PROXY", "172.30.32.2")
+    setup_needs_ingress = os.environ.get("KELA_REQUIRE_INGRESS_SETUP") == "1"
+    mcp_limiter = mcpserver.AuthLimiter(clock=clock)
 
     def current_sealer() -> Sealer:
         sealer = g.get("sealer") if has_app_context() else None
@@ -81,19 +142,40 @@ def create_app(
 
     app = Flask(__name__)
     app.secret_key = session_secret(data_dir)
-    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+    app.session_interface = KelaSessionInterface(trusted_proxy)
     app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
     open_endpoints = {"unlock", "setup_pin", "forgot_pin", "manifest", "static", "mcp_endpoint"}
-    LOCKED_MSG = "Wrong PIN, or locked for 15 minutes after 5 wrong tries."
+    LOCKED_MSG = "Wrong PIN, or too many tries: wait 15 minutes and try again."
     MIGRATE_MSG = "Could not finish encrypting your saved data. Nothing was lost; please try again."
     NO_KEYS_MSG = ("Your saved data is encrypted, but its key file (keys.json) is missing, so it cannot be opened. "
                    "Restore keys.json from a backup.")
+    BAD_KEYS_MSG = "The key file (keys.json) is damaged, so your saved data cannot be opened. Restore keys.json from a backup."
 
     def rel(target: str) -> str:
         """Relative redirect target, so it works under the HA ingress path prefix."""
         return "../" * (request.path.count("/") - 1) + target
 
+    def settings() -> dict:
+        try:
+            return json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def save_settings(**changes) -> None:
+        write_private(settings_path, json.dumps({**settings(), **changes}).encode("utf-8"))
+
+    def via_ingress() -> bool:
+        return request.remote_addr == trusted_proxy
+
+    def client() -> tuple[str, bool]:
+        """(lockout bucket, whether the request came over the direct port)."""
+        if via_ingress():
+            user = re.sub(r"[^A-Za-z0-9_-]", "", request.headers.get("X-Remote-User-Id", ""))[:64]
+            return f"ingress:{user or 'admin'}", False
+        return f"ip:{request.remote_addr}", True
+
     app.jinja_env.globals["display_code"] = display_code
+    app.jinja_env.globals["min_pin"] = MIN_PIN
 
     @app.template_filter("nicedate")
     def nicedate(iso: str) -> str:
@@ -108,25 +190,71 @@ def create_app(
         """root: relative way back to the app root, so template links work at any depth and under the HA ingress prefix."""
         return {"root": "../" * (request.path.count("/") - 1)}
 
+    @app.context_processor
+    def csrf():
+        if "csrf" not in session:
+            session["csrf"] = secrets.token_urlsafe(32)
+        return {"csrf_token": session["csrf"]}
+
     @app.before_request
     def gate():
+        if request.routing_exception is not None:
+            return None  # 404 / 405: let Flask answer
+        if request.method == "POST" and request.endpoint != "mcp_endpoint":
+            # forms carry a per-session token, and the browser must say the post came from this app
+            if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+                abort(403)
+            sent, want = request.form.get("csrf", ""), session.get("csrf", "")
+            if not want or not secrets.compare_digest(sent, want):
+                return render_template("unlock.html" if not pin_is_set(data_dir) else "expired.html"), 403
         if request.endpoint in open_endpoints:
             return None
         if not pin_is_set(data_dir):
             return redirect(rel("setup-pin"))
         sealer = vault.sealer(session.get("epoch"))
         if sealer is None:  # never unlocked, idle-locked, or the add-on restarted
+            keep = session.get("csrf")
             session.clear()
+            if keep:
+                session["csrf"] = keep
             return redirect(rel("unlock"))
         g.sealer = sealer
         return None
 
+    @app.after_request
+    def headers(resp):
+        resp.headers.setdefault("Cache-Control", "no-store")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Referrer-Policy", "no-referrer")
+        resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        resp.headers.setdefault("Content-Security-Policy",
+                                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                                "script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; "
+                                "frame-ancestors 'self'")
+        return resp
+
     def open_vault(key: bytes) -> None:
+        # a fresh session on every unlock (nothing carried from before the PIN)
+        keep = session.get("profile")
+        session.clear()
+        session["csrf"] = secrets.token_urlsafe(32)
+        if keep:
+            session["profile"] = keep
         session["epoch"] = vault.open(key)
         g.sealer = vault.current()
 
     def recovery_page(code: str):
         return render_template("recovery_code.html", code=code)
+
+    def check_pin(pin: str) -> bytes | None:
+        """The data key for this PIN, counting the try against the lockout first. None if wrong or locked."""
+        who, direct = client()
+        if not begin_attempt(data_dir, who, direct, now()):
+            return None
+        key = unwrap_pin(data_dir, pin)
+        if key is not None:
+            attempt_succeeded(data_dir, who, direct, now())
+        return key
 
     @app.route("/setup-pin", methods=["GET", "POST"])
     def setup_pin():
@@ -134,73 +262,120 @@ def create_app(
             abort(403)
         if keys_exist(data_dir):  # pin.json lost, data kept: a new PIN needs the recovery code
             return redirect("forgot-pin")
+        if setup_needs_ingress and not via_ingress():
+            return render_template("setup_pin.html", error="Choose the PIN in Home Assistant first (open Kela from the "
+                                   "sidebar). The direct link works once a PIN is set.", min_pin=MIN_PIN), 403
         if request.method == "POST":
             pin, pin2 = request.form.get("pin", ""), request.form.get("pin2", "")
             if pin != pin2:
-                return render_template("setup_pin.html", error="The PINs do not match."), 400
+                return render_template("setup_pin.html", error="The PINs do not match.", min_pin=MIN_PIN), 400
             if sealed_data_exists(data_dir):  # keys.json lost but data kept: never start a new key over it
                 return render_template("unlock.html", error=NO_KEYS_MSG), 500
             try:
                 set_pin(data_dir, pin)
             except ValueError as exc:
-                return render_template("setup_pin.html", error=str(exc)), 400
+                return render_template("setup_pin.html", error=str(exc), min_pin=MIN_PIN), 400
             key, code = create_keys(data_dir, pin)
             open_vault(key)
             mark_recovery_shown(data_dir)
             return recovery_page(code)
-        return render_template("setup_pin.html", error=None)
+        return render_template("setup_pin.html", error=None, min_pin=MIN_PIN)
 
     @app.route("/unlock", methods=["GET", "POST"])
     def unlock():
-        if request.method == "POST":
-            pin = request.form.get("pin", "")
-            if not verify_pin(data_dir, pin, now()):
-                return render_template("unlock.html", error=LOCKED_MSG), 401
-            if not keys_exist(data_dir):
-                if sealed_data_exists(data_dir):
+        if request.method == "GET":
+            return render_template("unlock.html", error=None)
+        pin = request.form.get("pin", "")
+        who, direct = client()
+        try:
+            if not keys_exist(data_dir):  # first unlock after updating from 0.2: its PIN hash is still there
+                if sealed_data_exists(data_dir):  # keys.json lost: never start a new key over sealed data
                     return render_template("unlock.html", error=NO_KEYS_MSG), 500
-                create_keys(data_dir, pin)  # first unlock after the update; its code is shown below
-            key = unwrap_pin(data_dir, pin)
-            if key is None:  # pin.json and keys.json disagree (e.g. one restored from an old backup)
-                return render_template("unlock.html", error=LOCKED_MSG), 401
-            try:  # seal what 0.2 left in plaintext (or finish a run that was cut short) before unlocking
-                encrypt_existing(data_dir, Sealer(key))
-            except Exception:  # noqa: BLE001 - stay locked rather than open a half-converted store
-                return render_template("unlock.html", error=MIGRATE_MSG), 500
-            open_vault(key)
-            if recovery_pending(data_dir):  # never shown yet (new key, or the first unlock was cut short)
-                code = new_recovery(data_dir, key)
-                mark_recovery_shown(data_dir)
-                return recovery_page(code)
-            return redirect("./")
-        return render_template("unlock.html", error=None)
+                if not begin_attempt(data_dir, who, direct, now()) or not legacy_verify(data_dir, pin):
+                    return render_template("unlock.html", error=LOCKED_MSG), 401
+                attempt_succeeded(data_dir, who, direct, now())
+                create_keys(data_dir, pin)  # its code is shown below
+                key = unwrap_pin(data_dir, pin)
+            else:
+                key = check_pin(pin)
+        except KeysUnreadable:
+            return render_template("unlock.html", error=BAD_KEYS_MSG), 500
+        if key is None:
+            return render_template("unlock.html", error=LOCKED_MSG), 401
+        drop_legacy_hash(data_dir)
+        try:  # seal what older versions left (or finish a run that was cut short) before unlocking
+            encrypt_existing(data_dir, Sealer(key))
+        except Exception as exc:  # noqa: BLE001 - stay locked rather than open a half-converted store
+            LOG.warning("migration did not finish: %s", type(exc).__name__)
+            return render_template("unlock.html", error=MIGRATE_MSG), 500
+        open_vault(key)
+        session["short_pin"] = len(pin) < MIN_PIN
+        if recovery_pending(data_dir):  # never shown yet (new key, or the first unlock was cut short)
+            code = new_recovery(data_dir, key)
+            mark_recovery_shown(data_dir)
+            return recovery_page(code)
+        return redirect("./")
 
     @app.route("/forgot-pin", methods=["GET", "POST"])
     def forgot_pin():
         if request.method == "GET":
-            return render_template("forgot_pin.html", error=None)
-        if locked_out(data_dir, now()):
-            return render_template("forgot_pin.html", error=LOCKED_MSG), 401
-        key = unwrap_recovery(data_dir, request.form.get("code", ""))
-        if key is None:
-            record_failure(data_dir, now())
-            return render_template("forgot_pin.html", error=LOCKED_MSG.replace("PIN", "recovery code")), 401
+            return render_template("forgot_pin.html", error=None, min_pin=MIN_PIN)
         pin, pin2 = request.form.get("pin", ""), request.form.get("pin2", "")
         if pin != pin2:
-            return render_template("forgot_pin.html", error="The PINs do not match."), 400
+            return render_template("forgot_pin.html", error="The PINs do not match.", min_pin=MIN_PIN), 400
         try:
-            set_pin(data_dir, pin)
+            check_new_pin(pin)
         except ValueError as exc:
-            return render_template("forgot_pin.html", error=str(exc)), 400
+            return render_template("forgot_pin.html", error=str(exc), min_pin=MIN_PIN), 400
+        who, direct = client()
+        if not begin_attempt(data_dir, who, direct, now()):  # PIN and recovery code share one lockout
+            return render_template("forgot_pin.html", error=LOCKED_MSG.replace("PIN", "recovery code"), min_pin=MIN_PIN), 401
+        try:
+            key = unwrap_recovery(data_dir, request.form.get("code", ""))
+        except KeysUnreadable:
+            return render_template("forgot_pin.html", error=BAD_KEYS_MSG, min_pin=MIN_PIN), 500
+        if key is None:
+            return render_template("forgot_pin.html", error=LOCKED_MSG.replace("PIN", "recovery code"), min_pin=MIN_PIN), 401
+        attempt_succeeded(data_dir, who, direct, now())
+        set_pin(data_dir, pin)
         wrap_pin(data_dir, key, pin)
-        clear_failures(data_dir)
         vault.lock()  # a PIN reset signs out every other device
         open_vault(key)
         return redirect("./")
 
-    @app.post("/recovery-code")
+    @app.route("/change-pin", methods=["GET", "POST"])
+    def change_pin():
+        if request.method == "GET":
+            return render_template("change_pin.html", error=None, min_pin=MIN_PIN)
+        new, new2 = request.form.get("pin", ""), request.form.get("pin2", "")
+        if new != new2:
+            return render_template("change_pin.html", error="The new PINs do not match.", min_pin=MIN_PIN), 400
+        try:
+            check_new_pin(new)
+        except ValueError as exc:
+            return render_template("change_pin.html", error=str(exc), min_pin=MIN_PIN), 400
+        key = check_pin(request.form.get("current", ""))
+        if key is None:
+            return render_template("change_pin.html", error=LOCKED_MSG, min_pin=MIN_PIN), 401
+        set_pin(data_dir, new)
+        wrap_pin(data_dir, key, new)
+        session["short_pin"] = False
+        return render_template("change_pin.html", error=None, done=True, min_pin=MIN_PIN)
+
+    @app.post("/lock")
+    def lock():
+        vault.lock()
+        session.clear()
+        return redirect("unlock")
+
+    @app.route("/recovery-code", methods=["GET", "POST"])
     def recovery_code():
-        return recovery_page(new_recovery(data_dir, vault.key()))
+        if request.method == "GET":
+            return redirect("mcp-token")
+        key = check_pin(request.form.get("pin", ""))
+        if key is None:
+            return connect_page(error="Wrong PIN, so no new recovery code was made.", status=401)
+        return recovery_page(new_recovery(data_dir, key))
 
     @app.get("/manifest.webmanifest")
     def manifest():
@@ -208,16 +383,20 @@ def create_app(
 
     @app.get("/")
     def home():
-        return render_template("home.html", due=tracker.due_soon(today()), profiles=profiles.list(), active=active_id())
+        upcoming = tracker.upcoming(today())
+        soon = {r.id for r in tracker.due_soon(today())}
+        return render_template("home.html", due=upcoming, soon=soon, profiles=profiles.list(), active=active_id(),
+                               short_pin=session.get("short_pin"), tracked=request.args.get("tracked"))
 
     @app.route("/profile", methods=["GET", "POST"])
     def profile():
         if request.method == "POST":
             fields = Profile.__dataclass_fields__
-            profiles.save(active_id(), Profile(**{k: request.form.get(k, "").strip() for k in fields}))
-            return redirect("profile")
+            profiles.save(active_id(), Profile(**{k: request.form.get(k, "").strip()[:200] for k in fields}))
+            return redirect("profile?saved=1")
         return render_template("profile.html", p=profiles.load(active_id()), profiles=profiles.list(), active=active_id(),
-                               apps=store.list_for(active_id()), titles={f.code: f.title() for f in form_index.forms})
+                               apps=store.list_for(active_id()), titles={f.code: f.title() for f in form_index.forms},
+                               saved=request.args.get("saved"), notice=request.args.get("notice"))
 
     @app.post("/profiles/select")
     def profiles_select():
@@ -232,7 +411,7 @@ def create_app(
         try:
             session["profile"] = profiles.create(request.form.get("label", ""))
         except ValueError:
-            pass
+            return redirect("../profile?notice=name")
         return redirect("../profile")
 
     @app.post("/profiles/<pid>/delete")
@@ -241,22 +420,39 @@ def create_app(
             profiles.delete(pid)
             store.delete_for_profile(pid)
             jobs.discard_for_profile(pid)
-        except (KeyError, ValueError):
-            pass
+        except KeyError:
+            abort(404)
+        except ValueError:
+            return redirect("../../profile?notice=last")
+        if session.get("profile") == pid:
+            session.pop("profile")
         return redirect("../../profile")
+
+    def purge_filled() -> None:
+        """Filled forms hold personal data: every one older than a day goes, whatever the form."""
+        if not filled_dir.is_dir():
+            return
+        cutoff = time.time() - FILLED_MAX_AGE
+        for old in filled_dir.glob("*.pdf"):
+            if old.stat().st_mtime < cutoff:
+                old.unlink(missing_ok=True)
+
+    purge_filled()  # at start-up too, so nothing outlives a day even if no form is filled again
 
     def fill_sealed(blank: Path, mapping: dict, prof: Profile, name: str, extra=None) -> list[str]:
         """Fill in a RAM temp folder, then keep only the sealed copy in filled/."""
+        purge_filled()
         filled_dir.mkdir(parents=True, exist_ok=True)
         os.chmod(filled_dir, 0o700)
         with ram_tmpdir() as tmp:
             out = Path(tmp) / "out.pdf"
             unfilled = fill_form(blank, mapping, prof, out, extra=extra)
-            write_private(filled_dir / name, current_sealer().seal(out.read_bytes()))
+            write_private(filled_dir / name, current_sealer().seal(out.read_bytes(), f"filled/{name}"))
         return unfilled
 
     def get_blank() -> Path:
         """Cached blank SV 4, refreshed daily; a stale copy is used only if the refresh fails."""
+        forms_dir.mkdir(parents=True, exist_ok=True)
         blank = forms_dir / "SV4e.pdf"
         if not blank.exists() or time.time() - blank.stat().st_mtime > FORM_MAX_AGE:
             try:
@@ -267,18 +463,12 @@ def create_app(
         return blank
 
     def prepare_sv4() -> tuple[str, list[str]]:
-        filled_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(filled_dir, 0o700)
-        cutoff = time.time() - FILLED_MAX_AGE
-        for old in filled_dir.glob("SV4-*.pdf"):
-            if old.stat().st_mtime < cutoff:
-                old.unlink(missing_ok=True)
-        name = f"SV4-{uuid.uuid4().hex[:8]}.pdf"
+        name = f"SV4-{uuid.uuid4().hex}.pdf"
         for attempt in (1, 2):
             blank = get_blank()
             try:
-                return name, fill_sealed(blank, SV4_MAPPING, profiles.load(active_id()), name)
-            except PyPdfError:
+                return name, fill_sealed(blank, with_copies(SV4_MAPPING, blank), profiles.load(active_id()), name)
+            except BAD_PDF:
                 blank.unlink(missing_ok=True)  # corrupt cache: download again once
                 if attempt == 2:
                     raise
@@ -289,16 +479,18 @@ def create_app(
         if request.method == "GET":
             return render_template("travel.html", error=None)
         f = request.form
+        mode, provider = f.get("mode", "own_car"), f.get("provider", "public")
         try:
-            km = float(f.get("one_way_km", "") or 0)
+            km = float(f.get("one_way_km", "") or 0)  # a Kela taxi needs no distance
         except ValueError:
             km = float("nan")
-        mode = f.get("mode", "own_car")
-        if not math.isfinite(km) or (mode == "own_car" and km <= 0):
-            return render_template("travel.html", error="Please enter the one-way distance in km (more than 0)."), 400
+        if mode not in MODES or provider not in PROVIDERS:
+            return render_template("travel.html", error="Please choose how you travel and where the treatment is."), 400
+        if not math.isfinite(km) or km < 0 or km > MAX_KM or (mode == "own_car" and km == 0):
+            return render_template("travel.html", error=f"Please enter the one-way distance in km (more than 0, at most {MAX_KM})."), 400
         answers = TripAnswers(
             mode=mode,
-            provider=f.get("provider", "public"),
+            provider=provider,
             one_way_km=km,
             treatment_kela_reimbursable=f.get("treatment_kela_reimbursable") == "on",
             provider_orders_single_trip=f.get("provider_orders_single_trip") == "on",
@@ -314,8 +506,9 @@ def create_app(
             try:
                 download_name, unfilled = prepare_sv4()
                 forms = ["SV 4"]
-            except (ValueError, OSError, PyPdfError) as exc:
-                warning = f"Could not download or fill the SV 4 form ({exc}). Use the online claim in OmaKela instead."
+            except (ValueError, OSError, *BAD_PDF) as exc:
+                LOG.warning("SV 4 could not be prepared: %s", type(exc).__name__)
+                warning = "Could not download or fill the SV 4 form. Use the online claim in OmaKela instead."
 
         return render_template(
             "result.html",
@@ -353,9 +546,18 @@ def create_app(
     @app.get("/forms")
     def forms_search():
         lang = lang_arg(request.args.get("lang"))
-        q = request.args.get("q", "").strip()
+        q = request.args.get("q", "").strip()[:100]
         results = form_index.search(q, lang) if q else []
         return render_template("forms.html", q=q, lang=lang, results=results, code=normalize_code(q) if q else None, count=len(form_index.forms))
+
+    def with_copies(mapping: dict[str, str], blank: Path) -> dict[str, str]:
+        """Kela repeats some fields on later pages as '<name>copy' (e.g. the ID at the top of page 3)."""
+        names = {w.name for w in form_widgets(blank)}
+        out = dict(mapping)
+        for field, attr in mapping.items():
+            if f"{field}copy" in names:
+                out[f"{field}copy"] = attr
+        return out
 
     def form_context(code: str, lang: str):
         entry = entry_for(code)
@@ -369,8 +571,9 @@ def create_app(
         entry = entry_for(code)
         try:
             entry, lang, blank, guesses = form_context(code, lang)
-        except (ValueError, OSError, PyPdfError) as exc:
-            return render_template("form_preview.html", entry=entry, lang=lang, error=f"Could not download or read the form ({exc}).", rows=[]), 502
+        except (ValueError, OSError, *BAD_PDF) as exc:
+            LOG.warning("form %s could not be read: %s", entry.code, type(exc).__name__)
+            return render_template("form_preview.html", entry=entry, lang=lang, error="Could not download or read the form from kela.fi.", rows=[]), 502
         prof = profiles.load(active_id())
         rows = [
             {"label": g.label or g.field, "attr": g.attr, "has_value": bool(g.attr and getattr(prof, g.attr, ""))}
@@ -380,11 +583,19 @@ def create_app(
         prev = store.latest_for(active_id(), entry.code)
         previous = None
         if prev:
+            carried = previous_answers(entry.code, blank)
             previous = {"code": display_code(prev.form_code), "date": prev.form_date,
-                        "answers": sum(1 for f in prev.fields if f.kind == "text" and f.value),
-                        "ticks": sum(1 for f in prev.fields if f.kind == "check" and f.value)}
+                        "answers": sum(1 for v in carried.values() if not v.startswith("/")),
+                        "ticks": sum(1 for v in carried.values() if v.startswith("/"))}
+        who = dict(profiles.list()).get(active_id(), "")
         return render_template("form_preview.html", entry=entry, lang=lang, error=None, rows=rows, other=other,
-                               previous=previous)
+                               previous=previous, who=who, profiles=profiles.list(), active=active_id())
+
+    def carried_over(f: Field) -> bool:
+        """Answers worth reusing on a new copy: not guesses, not dates, sums or signatures of that one claim."""
+        if not f.value or f.unsure or f.name.startswith("DT ") or any(k in fold(f.label) for k in NOT_CARRIED):
+            return False
+        return not re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{2,4}", f.value.strip())
 
     def previous_answers(code: str, blank: Path) -> dict[str, str]:
         """Answers from this person's latest saved copy of the form, by field name of the current blank."""
@@ -394,8 +605,7 @@ def create_app(
         names = {w.name for w in form_widgets(blank)}
         out: dict[str, str] = {}
         for f in prev.fields:
-            # a guess, or a date or signature belonging to that one application, is not carried over
-            if not f.value or f.unsure or any(k in fold(f.label) for k in NOT_CARRIED):
+            if not carried_over(f):
                 continue
             if f.kind == "check":
                 name, _, on = f.name.rpartition("|")
@@ -410,14 +620,13 @@ def create_app(
         lang = lang_arg(request.form.get("lang"))
         try:
             entry, lang, blank, guesses = form_context(code, lang)
-            filled_dir.mkdir(parents=True, exist_ok=True)
-            os.chmod(filled_dir, 0o700)
-            name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
-            mapping = {g.field: g.attr for g in guesses if g.attr}
+            name = f"{entry.code}-{uuid.uuid4().hex}.pdf"
+            mapping = with_copies({g.field: g.attr for g in guesses if g.attr}, blank)
             extra = previous_answers(entry.code, blank) if request.form.get("use_previous") == "on" else None
             fill_sealed(blank, mapping, profiles.load(active_id()), name, extra=extra)
-        except (ValueError, OSError, PyPdfError) as exc:
-            return render_template("form_preview.html", entry=entry_for(code), lang=lang, error=f"Could not fill the form ({exc}).", rows=[]), 502
+        except (ValueError, OSError, *BAD_PDF) as exc:
+            LOG.warning("form %s could not be filled: %s", code, type(exc).__name__)
+            return render_template("form_preview.html", entry=entry_for(code), lang=lang, error="Could not fill the form.", rows=[]), 502
         return redirect(f"../../download/{name}")
 
     SCAN_ATTRS = ("personal_id", "phone", "email", "iban", "address")
@@ -456,7 +665,7 @@ def create_app(
             lang = lang_arg(request.args.get("lang"))
             return scan_page(form=form_label(entry) if entry else "", lang=lang)
         lang = lang_arg(request.form.get("lang"))
-        form = request.form.get("form", "").strip()
+        form = request.form.get("form", "").strip()[:200]
         uploads = [(f.filename or "", f.read()) for f in request.files.getlist("file") if f and f.filename]
         if not uploads or len(uploads) > MAX_FILES or any(ext_for(data) is None for _, data in uploads):
             return scan_page("Please choose PDF, PNG or JPG files (up to 6).", form, lang, 400)
@@ -469,14 +678,14 @@ def create_app(
         job_id = jobs.start(active_id(), uploads, keep=request.form.get("keep") == "on", form_hint=hint)
         return redirect(f"scan/job/{job_id}")
 
-    def application_page(mode, app_data, person, notes, candidates, action, status=200):
+    def application_page(mode, app_data, person, notes, candidates, action, status=200, saved=False):
         entry = form_index.get(app_data["form_code"] or "")
         groups: dict[int, list] = {}
         for i, f in enumerate(app_data["fields"]):
             groups.setdefault(f.page, []).append((i, f))
         return render_template("application.html", mode=mode, a=app_data, entry=entry, person=person,
                                profiles=profiles.list(), notes=notes, candidates=candidates, action=action,
-                               groups=sorted(groups.items()), display_code=display_code), status
+                               groups=sorted(groups.items()), display_code=display_code, saved=saved), status
 
     @app.get("/scan/job/<job_id>")
     def scan_job(job_id: str):
@@ -489,7 +698,8 @@ def create_app(
         person = job.profile_id if profiles.has(job.profile_id) else active_id()
         cands = [(a, SCAN_LABELS[a], r.candidates[a]) for a in SCAN_ATTRS if a in r.candidates]
         data = {"form_code": r.form_code or "", "form_version": r.form_version, "language": r.language,
-                "form_date": r.form_date, "date_unsure": r.date_unsure, "fields": r.fields, "originals": [], "id": None}
+                "form_date": r.form_date, "date_unsure": r.date_unsure, "fields": r.fields, "originals": [], "id": None,
+                "keep": job.keep}
         return application_page("review", data, person, r.notes, cands, f"{job_id}/save")
 
     def posted_values(fields) -> list[str]:
@@ -521,9 +731,10 @@ def create_app(
         person, code, form_date = posted_head()
         r = job.result
         values = posted_values(r.fields)
-        fields = [Field(f.name, f.label, f.kind, f.page, v, f.unsure and v == f.value) for f, v in zip(r.fields, values)]
+        fields = [Field(f.name, f.label, f.kind, f.page, v, f.unsure and v == f.value)
+                  for f, v in zip(r.fields, values, strict=True)]
         app_id = store.add(person, code, r.form_version, r.language, form_date, fields, now().isoformat(timespec="seconds"),
-                           originals=job.files if job.keep else None)
+                           originals=job.sealed_files() if job.keep else None)
         prof = profiles.load(person)
         changed = False
         for attr in SCAN_ATTRS:
@@ -534,7 +745,7 @@ def create_app(
         if changed:
             profiles.save(person, prof)
         jobs.discard(job_id)
-        return redirect(f"../../../applications/{app_id}")
+        return redirect(f"../../../applications/{app_id}?saved={'profile' if changed else '1'}")
 
     @app.post("/scan/job/<job_id>/discard")
     def scan_discard(job_id: str):
@@ -553,8 +764,9 @@ def create_app(
         if request.method == "POST":
             person, code, form_date = posted_head()
             store.update(app_id, profile_id=person, form_code=code, form_date=form_date, values=posted_values(a.fields))
-            return redirect(f"{app_id}")
-        return application_page("stored", stored_data(a), a.profile_id, [], [], f"{app_id}")
+            return redirect(f"{app_id}?saved=1")
+        return application_page("stored", stored_data(a), a.profile_id, [], [], f"{app_id}",
+                                saved=request.args.get("saved"))
 
     @app.post("/applications/<int:app_id>/delete")
     def application_delete(app_id: int):
@@ -566,109 +778,147 @@ def create_app(
         data = store.original_bytes(app_id, name)
         if data is None:
             abort(404)
-        return send_file(BytesIO(data), as_attachment=True, download_name=name)
+        kind = {"pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg"}.get(name.rsplit(".", 1)[-1], "application/octet-stream")
+        return send_file(BytesIO(data), as_attachment=True, download_name=name, mimetype=kind)
 
     def prepare_for(code: str, lang: str, pid: str):
         """Download (cached), match and fill a form for one profile; returns name, filled and missing labels."""
         entry = entry_for(code)
         lang = entry.language_for(lang)
         if not profiles.has(pid):
-            raise KeyError(f"unknown profile {pid}")
-        blank = cached_blank(entry, lang)
-        guesses = guess_fields(blank)
+            raise ToolError("Unknown profile id. Use list_profiles to see the ids.")
+        try:
+            blank = cached_blank(entry, lang)
+            guesses = guess_fields(blank)
+        except (OSError, ValueError, *BAD_PDF):
+            raise ToolError(f"Could not download or read {display_code(entry.code)} from kela.fi.") from None
         prof = profiles.load(pid)
-        filled_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(filled_dir, 0o700)
-        name = f"{entry.code}-{uuid.uuid4().hex[:8]}.pdf"
-        fill_sealed(blank, {g.field: g.attr for g in guesses if g.attr}, prof, name)
+        name = f"{entry.code}-{uuid.uuid4().hex}.pdf"
+        fill_sealed(blank, with_copies({g.field: g.attr for g in guesses if g.attr}, blank), prof, name)
         used = [g for g in guesses if g.attr]
         return {
             "form": entry.code, "language": lang,
-            "filled": [g.label or g.field for g in used if getattr(prof, g.attr, "")],
-            "needs_input": [g.label or g.field for g in used if not getattr(prof, g.attr, "")],
+            "filled": [for_claude(g.label or g.field) for g in used if getattr(prof, g.attr, "")],
+            "needs_input": [for_claude(g.label or g.field) for g in used if not getattr(prof, g.attr, "")],
             "other_fields_left_blank": len(guesses) - len(used),
             "download": f"download/{name}",
             "note": "Fields are matched by their printed label and can be wrong. The person must check the PDF before using it.",
         }
 
+    def for_claude(text: str) -> str:
+        """Text from a PDF, cut down to printable characters, before it reaches Claude."""
+        return re.sub(r"[^\w .,:;()/–-]", "", str(text), flags=re.UNICODE)[:80]
+
     def t_find_forms(a):
         lang = lang_arg(a.get("language"))
-        return [{"code": f.code, "title": f.title(lang), "language": f.language_for(lang)}
-                for f in form_index.search(str(a.get("query", "")), lang)]
+        return [{"code": f.code, "title": for_claude(f.title(lang)), "language": f.language_for(lang)}
+                for f in form_index.search(a.get("query", ""), lang)]
 
     def t_advise(a):
-        km = float(a.get("one_way_km", 0))
-        if not math.isfinite(km):
-            raise ValueError("one_way_km must be a number")
         adv = decide_travel(TripAnswers(
-            mode=a.get("mode", "own_car"), provider=a.get("provider", "public"), one_way_km=km,
+            mode=a["mode"], provider=a["provider"], one_way_km=float(a["one_way_km"]),
             treatment_kela_reimbursable=bool(a.get("treatment_kela_reimbursable")),
             provider_orders_single_trip=bool(a.get("provider_orders_single_trip")),
             after_the_fact=bool(a.get("after_the_fact"))))
         return {"route": adv.route, "needs_sv67": adv.needs_sv67, "notes": adv.notes}
 
+    def t_profiles(a):
+        share = settings().get("share_names_with_claude", False)
+        return [{"id": i, "name": l if share else f"Profile {n}"} for n, (i, l) in enumerate(profiles.list(), 1)]
+
     def t_prepare(a):
-        if not normalize_code(str(a.get("form_code", ""))):
-            raise ValueError("form_code must look like SV4 or Y77")
+        if not normalize_code(a["form_code"]):
+            raise ToolError("form_code must look like SV4 or Y77")
         try:
-            return prepare_for(str(a.get("form_code", "")), lang_arg(a.get("language")), str(a.get("profile_id", "")))
-        except PyPdfError as exc:
-            raise ValueError(f"could not read the form: {exc}")
+            return prepare_for(a["form_code"], lang_arg(a.get("language")), a["profile_id"])
+        except BAD_PDF:
+            raise ToolError("Could not read the form.") from None
 
     def t_deadlines(a):
+        within = a.get("within_days", 400)
         return [{"benefit": r.benefit_id, "claim_by": r.deadline.isoformat() if r.deadline else None}
-                for r in tracker.due_soon(today(), within_days=int(a.get("within_days", 400)))]
+                for r in tracker.due_soon(today(), within_days=within)]
 
     S = lambda props, req=(): {"type": "object", "properties": props, "required": list(req)}  # noqa: E731
     mcp_tools = {
         "find_forms": ({"description": "Find Kela forms by name or code, in Finnish (default) or English.",
                         "inputSchema": S({"query": {"type": "string"}, "language": {"enum": ["fi", "en"]}}, ["query"])}, t_find_forms),
         "advise_travel": ({"description": "Which route (taxi, OmaKela claim, SV 4, SV 67) fits a trip. Never submits anything.",
-                           "inputSchema": S({"mode": {"enum": ["taxi", "own_car", "public"]}, "provider": {"enum": ["public", "private"]},
-                                             "one_way_km": {"type": "number"}, "treatment_kela_reimbursable": {"type": "boolean"},
+                           "inputSchema": S({"mode": {"enum": list(MODES)}, "provider": {"enum": list(PROVIDERS)},
+                                             "one_way_km": {"type": "number", "minimum": 0.1, "maximum": MAX_KM},
+                                             "treatment_kela_reimbursable": {"type": "boolean"},
                                              "provider_orders_single_trip": {"type": "boolean"}, "after_the_fact": {"type": "boolean"}},
                                             ["mode", "provider", "one_way_km"])}, t_advise),
-        "list_profiles": ({"description": "Profile ids and display names only, never personal details.",
-                           "inputSchema": S({})}, lambda a: [{"id": i, "name": l} for i, l in profiles.list()]),
+        "list_profiles": ({"description": "Profile ids, and names only if the person chose to share them. Never personal details.",
+                           "inputSchema": S({})}, t_profiles),
         "prepare_form": ({"description": "Download a Kela form and fill the matched personal-detail fields from a profile. "
                                          "Returns field labels only; the person downloads the PDF in the app.",
                           "inputSchema": S({"form_code": {"type": "string"}, "profile_id": {"type": "string"},
                                             "language": {"enum": ["fi", "en"]}}, ["form_code", "profile_id"])}, t_prepare),
         "pending_deadlines": ({"description": "Claims being tracked and their claim-by dates.",
-                               "inputSchema": S({"within_days": {"type": "integer"}})}, t_deadlines),
+                               "inputSchema": S({"within_days": {"type": "integer", "minimum": 0, "maximum": 3650}})}, t_deadlines),
     }
 
     @app.post("/mcp")
     def mcp_endpoint():
+        who = request.remote_addr or "?"
+        if mcp_limiter.blocked(who):
+            return {"error": "too many wrong tokens, try again later"}, 429
         header = request.headers.get("Authorization", "")
         if not mcpserver.token_ok(data_dir, header):
+            LOG.warning("MCP: wrong or missing token (%d recent from this client)", mcp_limiter.failed(who))
             return {"error": "unauthorized"}, 401
-        key = unwrap_token(data_dir, header[7:].strip())
+        try:
+            key = unwrap_token(data_dir, mcpserver.bearer(header))
+        except KeysUnreadable:
+            key = None
         if key is not None:  # for this request only; the app's own lock is untouched
             g.sealer = Sealer(key)
         msg = request.get_json(silent=True)
         if not isinstance(msg, dict):
             return {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400
-        out = mcpserver.handle(msg, mcp_tools)
+        try:
+            out = mcpserver.handle(msg, mcp_tools)
+        except ValueError:  # e.g. a 0.3 file not yet resealed (nobody has unlocked since the update)
+            out = {"jsonrpc": "2.0", "id": msg.get("id"),
+                   "result": {"isError": True, "content": [{"type": "text", "text": MIGRATE_FIRST_MSG}]}}
         return ("", 202) if out is None else out
+
+    def connect_page(token=None, error=None, status=200):
+        return render_template("mcp_token.html", token=token, exists=mcpserver.has_token(data_dir), error=error,
+                               share=settings().get("share_names_with_claude", False)), status
 
     @app.route("/mcp-token", methods=["GET", "POST"])
     def mcp_token():
-        token = None
-        if request.method == "POST":
-            token = mcpserver.new_token(data_dir)
-            wrap_token(data_dir, vault.key(), token)  # Claude's tools can open the data with this token
-        return render_template("mcp_token.html", token=token, exists=mcpserver.has_token(data_dir))
+        if request.method == "GET":
+            return connect_page()
+        key = check_pin(request.form.get("pin", ""))
+        if key is None:
+            return connect_page(error="Wrong PIN, so no token was made.", status=401)
+        token = mcpserver.new_token(data_dir)
+        wrap_token(data_dir, key, token)  # Claude's tools can open the data with this token
+        return connect_page(token=token)
+
+    @app.post("/mcp-token/delete")
+    def mcp_token_delete():
+        mcpserver.delete_token(data_dir)
+        drop_token(data_dir)
+        return redirect("../mcp-token")
+
+    @app.post("/mcp-token/share")
+    def mcp_token_share():
+        save_settings(share_names_with_claude=request.form.get("share") == "on")
+        return redirect("../mcp-token")
 
     @app.get("/download/<path:name>")
     def download(name: str):
-        if not name.endswith(".pdf"):
+        if not re.fullmatch(r"[A-Z]{1,5}\d{1,4}-[0-9a-f]{32}\.pdf", name):
             abort(404)
         path = filled_dir / name
-        if "/" in name or "\\" in name or name.startswith(".") or not path.is_file():
+        if not path.is_file():
             abort(404)
         try:
-            data = current_sealer().open(path.read_bytes())
+            data = current_sealer().open(path.read_bytes(), f"filled/{name}")
         except ValueError:
             abort(404)
         return send_file(BytesIO(data), as_attachment=True, download_name=name, mimetype="application/pdf")
@@ -676,11 +926,17 @@ def create_app(
     @app.post("/track")
     def track():
         try:
-            paid_on = date.fromisoformat(request.form.get("paid_on", ""))
+            paid_on = date.fromisoformat(request.form.get("paid_on", "").strip())
         except ValueError:
             abort(400)
-        tracker.add(request.form.get("benefit_id", "sv4")[:40], today(), claim_deadline(paid_on))
-        return redirect("./")
+        benefit = re.sub(r"[^a-z0-9]", "", request.form.get("benefit_id", "sv4").lower())[:20] or "sv4"
+        tracker.add(benefit, paid_on, claim_deadline(paid_on))
+        return redirect("./?tracked=1")
+
+    @app.post("/track/<int:rid>/delete")
+    def track_delete(rid: int):
+        tracker.delete(rid)
+        return redirect("../../")
 
     app.extensions["kela"] = {"vault": vault, "profiles": profiles, "store": store, "tracker": tracker, "jobs": jobs}
     return app
@@ -688,6 +944,7 @@ def create_app(
 
 def create_app_from_env() -> Flask:
     """Entry point for gunicorn in the add-on: data dir from KELA_DATA_DIR."""
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     return create_app(Path(os.environ.get("KELA_DATA_DIR", "./data")))
 
 
