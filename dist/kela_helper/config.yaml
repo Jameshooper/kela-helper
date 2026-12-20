@@ -1,5 +1,5 @@
 name: Kela Helper
-version: "0.4.1"
+version: "0.4.2"
 slug: kela_helper
 description: Prepares Kela applications. You always submit them yourself in OmaKela.
 arch:
@@ -14,6 +14,15 @@ ingress_port: 8099
 backup_exclude:
   - forms/*
   - filled/*
+# Home Assistant's config folder, only so the add-on can install and update the Kela integration
+# (custom_components/kela) at start-up. The web app itself runs as its own user afterwards.
+map:
+  - type: homeassistant_config
+    read_only: false
+options:
+  install_integration: true
+schema:
+  install_integration: bool
 panel_icon: mdi:file-document-edit
 panel_title: Kela
 panel_admin: true
