@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import re
 import subprocess
-import tempfile
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from datetime import date
@@ -22,6 +21,7 @@ from kelahelper.applications import Field
 from kelahelper.autolabel import Widget, form_widgets
 from kelahelper.formindex import FormIndex, normalize_code
 from kelahelper.scan import find_candidates
+from kelahelper.vault import ram_tmpdir
 
 DPI = 200
 SCALE = DPI / 72
@@ -68,7 +68,7 @@ def _fold(text: str) -> str:
 # ---------- pages ----------
 
 def render_pdf(pdf: Path, dpi: int = DPI, first: int | None = None, last: int | None = None) -> list[np.ndarray]:
-    with tempfile.TemporaryDirectory() as tmp:
+    with ram_tmpdir() as tmp:
         cmd = ["pdftoppm", "-r", str(dpi), "-gray", "-png"]
         if first:
             cmd += ["-f", str(first)]
@@ -215,7 +215,7 @@ def _field_name(w: Widget) -> str:
 
 def _tesseract(img: np.ndarray, *args: str) -> str:
     try:
-        with tempfile.TemporaryDirectory() as tmp:
+        with ram_tmpdir() as tmp:
             p = f"{tmp}/i.png"
             cv2.imwrite(p, img)
             r = subprocess.run(["tesseract", p, "-", "-l", "fin+eng", *args], capture_output=True, text=True, timeout=90)

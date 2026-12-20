@@ -1,0 +1,12 @@
+"""Constants for the Kela helper sidebar page."""
+
+DOMAIN = "kela"
+CONF_ADDON = "addon"
+DEFAULT_ADDON = "local_kela_helper"
+ADDON_SUFFIX = "kela_helper"
+PANEL_PATH = "kela"
+PANEL_TITLE = "Kela"
+PANEL_ICON = "mdi:file-document-edit"
+COMPONENT = "kela-panel"
+STATIC_URL = "/kela_static"
+SLUG_RE = r"^[a-z0-9_]{1,64}$"

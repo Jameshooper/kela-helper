@@ -3,7 +3,7 @@ import shutil
 from pypdf import PdfReader
 from reportlab.pdfgen import canvas
 
-from conftest import make_client
+from conftest import app_store, make_client, profile_store, sealer_for
 
 
 def make_pdf(path):
@@ -141,7 +141,7 @@ def _fixture_fetch(tmp_path):
 def _store_previous(tmp_path, pid="me"):
     from kelahelper.applications import ApplicationStore, Field
     d = tmp_path / "data"
-    ApplicationStore(d / "applications.db", d / "originals").add(pid, "SV4", "01.24", "fi", "2026-03-03", [
+    app_store(tmp_path).add(pid, "SV4", "01.24", "fi", "2026-03-03", [
         Field("TX 101", "Henkilötunnus", "text", 1, "131052-308T"),
         Field("TX 103", "Päiväys", "text", 1, "3.3.2026"),
         Field("CB 101|/Yes", "Haen ensimmäistä kertaa", "check", 1, "on"),
@@ -193,7 +193,7 @@ def test_previous_skips_dates_signatures_and_unsure_values(tmp_path):
     from kelahelper.applications import ApplicationStore, Field
     client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
     d = tmp_path / "data"
-    ApplicationStore(d / "applications.db", d / "originals").add("me", "SV4", "", "fi", "", [
+    app_store(tmp_path).add("me", "SV4", "", "fi", "", [
         Field("TX 101", "Henkilötunnus", "text", 1, "13105?-3O8T", True),
         Field("TX 102", "Sukunimi ja etunimet", "text", 1, "Virtanen Anna"),
         Field("TX 103", "Päiväys", "text", 1, "3.3.2026"),

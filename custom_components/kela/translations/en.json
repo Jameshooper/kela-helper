@@ -1,0 +1,22 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Kela helper",
+        "description": "Adds a Kela page to the sidebar that opens the Kela helper add-on inside Home Assistant. The add-on was looked up for you; change it only if yours has another slug.",
+        "data": {"addon": "Kela helper add-on (its slug, such as local_kela_helper)"}
+      }
+    },
+    "error": {"bad_slug": "Use the add-on's slug: lower-case letters, digits and _ only."},
+    "abort": {"single_instance_allowed": "Kela helper is already set up."}
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Kela helper",
+        "data": {"addon": "Kela helper add-on (its slug, such as local_kela_helper)"}
+      }
+    },
+    "error": {"bad_slug": "Use the add-on's slug: lower-case letters, digits and _ only."}
+  }
+}

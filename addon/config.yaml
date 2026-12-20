@@ -1,5 +1,5 @@
 name: Kela Helper
-version: "0.2.0"
+version: "0.3.0"
 slug: kela_helper
 description: Prepares Kela applications. You always submit them yourself in OmaKela.
 arch:

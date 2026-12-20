@@ -1,0 +1,13 @@
+{
+  "name": "Kela",
+  "short_name": "Kela",
+  "start_url": "/kela_static/app.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0b1120",
+  "theme_color": "#0c1220",
+  "icons": [
+    {"src": "/kela_static/icon-512.png", "sizes": "512x512", "type": "image/png"},
+    {"src": "/kela_static/apple-touch-icon.png", "sizes": "180x180", "type": "image/png"}
+  ]
+}

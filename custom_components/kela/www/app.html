@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kela</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Kela">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/kela_static/app.webmanifest">
+<link rel="apple-touch-icon" href="/kela_static/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/kela_static/icon-512.png">
+<style>
+  :root { --bg: #f2f2f7; --card: #fff; --ink: #000; --muted: rgba(60,60,67,.6); --line: rgba(60,60,67,.18);
+          --accent: #039be5; --blue: #007aff; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000; --card: #1c1c1e; --ink: #fff; --muted: rgba(235,235,245,.6); --line: rgba(84,84,88,.6);
+            --accent: #29b6f6; --blue: #0a84ff; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+         font: 17px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+         letter-spacing: -0.01em; -webkit-font-smoothing: antialiased;
+         display: flex; align-items: center; justify-content: center;
+         padding: max(24px, env(safe-area-inset-top)) 20px max(24px, env(safe-area-inset-bottom)); }
+  main { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+  .icon { width: 120px; height: 120px; border-radius: 27px; display: block;
+          box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 12px 32px rgba(12,18,32,.35); }
+  h1 { font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: -0.03em; margin: 22px 0 6px; }
+  .lead { color: var(--muted); margin: 0 0 26px; }
+  ol { list-style: none; margin: 0 0 24px; padding: 0; width: 100%; background: var(--card); border-radius: 16px;
+       text-align: left; overflow: hidden; }
+  li { display: flex; align-items: center; gap: 14px; padding: 13px 16px; }
+  li + li { box-shadow: inset 0 .5px 0 var(--line); }
+  .n { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: #fff;
+       font-size: 15px; font-weight: 600; display: grid; place-items: center; }
+  .share { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; color: var(--blue); }
+  .button { display: block; width: 100%; padding: 15px; border-radius: 14px; background: var(--accent); color: #fff;
+            font-weight: 600; text-decoration: none; }
+  .button:active { opacity: .8; }
+  .note { color: var(--muted); font-size: 13px; margin-top: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <img class="icon" src="/kela_static/icon-512.png" alt="">
+  <h1>Kela</h1>
+  <p class="lead">Kela forms, your saved applications and your family's details, on your home screen.</p>
+  <ol>
+    <li><span class="n">1</span><span>Tap <b>Share</b> <svg class="share" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3M8 7l4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8"/></svg> in Safari</span></li>
+    <li><span class="n">2</span><span>Choose <b>Add to Home Screen</b></span></li>
+    <li><span class="n">3</span><span>Open <b>Kela</b> from your home screen</span></li>
+  </ol>
+  <a class="button" href="/kela">Open Kela now</a>
+  <p class="note">The app always opens on the Kela page. Only Home Assistant admins can open it.</p>
+</main>
+<script>
+  // Opened from the home screen: go straight to the Kela page. In a normal browser tab this
+  // page stays put, so it can be added to the home screen.
+  if (window.navigator.standalone === true || window.matchMedia("(display-mode: standalone)").matches) {
+    // Mark this home-screen app so app-launch.js brings it back to Kela every time it opens,
+    // including after Home Assistant asks you to sign in. If this phone shares storage between
+    // home-screen apps, drop the Koti app's mark so only one of the two redirects.
+    try { localStorage.setItem("kela-app", "1"); localStorage.removeItem("koti-app"); } catch (_) {}
+    location.replace("/kela");
+  }
+</script>
+</body>
+</html>
