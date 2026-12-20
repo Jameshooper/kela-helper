@@ -170,3 +170,14 @@ def test_travel_and_taxi_not_linked_and_profile_named_profile(tmp_path):
     assert "Your details" not in home and '<span class="tile-title">Profile</span>' in home
     profile = client.get("profile").get_data(as_text=True)
     assert "<h1>Profile</h1>" in profile and "Your details" not in profile
+
+
+def test_deleting_person_deletes_their_applications(tmp_path):
+    from kelahelper.applications import ApplicationStore, Field
+    client, _ = make_client(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    d = tmp_path / "data"
+    s = ApplicationStore(d / "applications.db", d / "originals")
+    s.add("anna", "SV4", "", "fi", "", [Field("TX 1", "x", "text", 1, "v")], "2026-12-19T10:00:00")
+    client.post("profiles/anna/delete")
+    assert s.list_for("anna") == []

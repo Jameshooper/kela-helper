@@ -15,6 +15,7 @@ from flask import Flask, abort, redirect, render_template, request, send_from_di
 from kelahelper.auth import pin_is_set, session_secret, set_pin, verify_pin
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
+from kelahelper.applications import ApplicationStore, Field
 from kelahelper.autolabel import guess_fields
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
 from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
@@ -46,6 +47,7 @@ def create_app(
     filled_dir = data_dir / "filled"
     forms_dir = data_dir / "forms"
     profiles = ProfileStore(data_dir)
+    store = ApplicationStore(data_dir / "applications.db", data_dir / "originals")
 
     def active_id() -> str:
         pid = session.get("profile")
@@ -142,6 +144,7 @@ def create_app(
     def profiles_delete(pid: str):
         try:
             profiles.delete(pid)
+            store.delete_for_profile(pid)
         except (KeyError, ValueError):
             pass
         return redirect("../../profile")
