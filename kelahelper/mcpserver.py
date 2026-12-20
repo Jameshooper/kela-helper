@@ -54,7 +54,7 @@ def handle(msg: dict, tools: dict[str, Tool]) -> dict | None:
 
     if method == "initialize":
         return ok({"protocolVersion": PROTOCOL, "capabilities": {"tools": {}},
-                   "serverInfo": {"name": "kela-helper", "version": "0.2"}})
+                   "serverInfo": {"name": "kela-helper", "version": "0.3"}})
     if method == "ping":
         return ok({})
     if method == "tools/list":

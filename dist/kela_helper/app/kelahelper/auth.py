@@ -43,20 +43,38 @@ def set_pin(data_dir: Path, pin: str) -> None:
     _write(data_dir, {"salt": salt.hex(), "hash": _hash(pin, salt).hex(), "failures": 0, "locked_until": None})
 
 
-def verify_pin(data_dir: Path, pin: str, now: datetime) -> bool:
+def locked_out(data_dir: Path, now: datetime) -> bool:
+    state = _read(data_dir)
+    return bool(state and state["locked_until"] and now < datetime.fromisoformat(state["locked_until"]))
+
+
+def record_failure(data_dir: Path, now: datetime) -> None:
+    """A wrong PIN or recovery code; 5 in a row lock both out for 15 minutes."""
     state = _read(data_dir)
     if state is None:
-        return False
-    if state["locked_until"] and now < datetime.fromisoformat(state["locked_until"]):
+        return
+    state["failures"] += 1
+    if state["failures"] >= MAX_FAILURES:
+        state.update(failures=0, locked_until=(now + LOCKOUT).isoformat())
+    _write(data_dir, state)
+
+
+def clear_failures(data_dir: Path) -> None:
+    state = _read(data_dir)
+    if state is not None:
+        state.update(failures=0, locked_until=None)
+        _write(data_dir, state)
+
+
+def verify_pin(data_dir: Path, pin: str, now: datetime) -> bool:
+    state = _read(data_dir)
+    if state is None or locked_out(data_dir, now):
         return False
     ok = hmac.compare_digest(_hash(pin, bytes.fromhex(state["salt"])), bytes.fromhex(state["hash"]))
     if ok:
-        state.update(failures=0, locked_until=None)
+        clear_failures(data_dir)
     else:
-        state["failures"] += 1
-        if state["failures"] >= MAX_FAILURES:
-            state.update(failures=0, locked_until=(now + LOCKOUT).isoformat())
-    _write(data_dir, state)
+        record_failure(data_dir, now)
     return ok
 
 

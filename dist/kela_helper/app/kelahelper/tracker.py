@@ -2,10 +2,15 @@
 from __future__ import annotations
 
 import calendar
+import json
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, timedelta
 from pathlib import Path
+from typing import Callable
+
+from kelahelper.vault import Sealer
 
 
 @dataclass
@@ -26,33 +31,36 @@ def claim_deadline(paid_on: date) -> date:
 
 
 class Tracker:
-    def __init__(self, db_path: Path):
+    """Each submission is one row: its id and a sealed JSON blob."""
+
+    def __init__(self, db_path: Path, sealer: Callable[[], Sealer]):
         self._path = Path(db_path)
         self._path.parent.mkdir(parents=True, exist_ok=True)
-        with self._conn() as c:
-            c.execute(
-                "CREATE TABLE IF NOT EXISTS submissions ("
-                "id INTEGER PRIMARY KEY AUTOINCREMENT, benefit_id TEXT NOT NULL,"
-                "submitted_on TEXT NOT NULL, deadline TEXT)"
-            )
+        self.sealer = sealer
+        with closing(self._conn()) as c, c:
+            c.execute("CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY AUTOINCREMENT, blob BLOB NOT NULL)")
 
     def _conn(self) -> sqlite3.Connection:
-        return sqlite3.connect(self._path)
+        c = sqlite3.connect(self._path)
+        c.execute("PRAGMA secure_delete=ON")
+        return c
+
+    def blob_for(self, benefit_id: str, submitted_on: str, deadline: str | None) -> bytes:
+        data = {"benefit_id": benefit_id, "submitted_on": submitted_on, "deadline": deadline}
+        return self.sealer().seal(json.dumps(data).encode("utf-8"))
 
     def add(self, benefit_id: str, submitted_on: date, deadline: date | None) -> int:
-        with self._conn() as c:
-            cur = c.execute(
-                "INSERT INTO submissions (benefit_id, submitted_on, deadline) VALUES (?, ?, ?)",
-                (benefit_id, submitted_on.isoformat(), deadline.isoformat() if deadline else None),
-            )
-            return int(cur.lastrowid)
+        blob = self.blob_for(benefit_id, submitted_on.isoformat(), deadline.isoformat() if deadline else None)
+        with closing(self._conn()) as c, c:
+            return int(c.execute("INSERT INTO entries (blob) VALUES (?)", (blob,)).lastrowid)
 
     def due_soon(self, today: date, within_days: int = 14) -> list[Row]:
         end = today + timedelta(days=within_days)
-        with self._conn() as c:
-            rows = c.execute(
-                "SELECT id, benefit_id, submitted_on, deadline FROM submissions "
-                "WHERE deadline IS NOT NULL AND deadline >= ? AND deadline <= ? ORDER BY deadline",
-                (today.isoformat(), end.isoformat()),
-            ).fetchall()
-        return [Row(r[0], r[1], date.fromisoformat(r[2]), date.fromisoformat(r[3])) for r in rows]
+        with closing(self._conn()) as c:
+            raw = c.execute("SELECT id, blob FROM entries").fetchall()
+        rows = []
+        for rid, blob in raw:
+            d = json.loads(self.sealer().open(blob))
+            if d["deadline"] and today.isoformat() <= d["deadline"] <= end.isoformat():
+                rows.append(Row(rid, d["benefit_id"], date.fromisoformat(d["submitted_on"]), date.fromisoformat(d["deadline"])))
+        return sorted(rows, key=lambda r: (r.deadline, r.id))

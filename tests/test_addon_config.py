@@ -44,5 +44,8 @@ def test_build_assembles_self_contained_addon_folder(tmp_path: Path):
     assert not names & {"tests", ".venv", "__pycache__", "profile.json", "pin.json"}
 
 
-def test_addon_version_bumped():
-    assert config()["version"] == "0.2.0"
+def test_version_030_ships_cryptography():
+    import tomllib
+    assert config()["version"] == "0.3.0"
+    project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
+    assert "cryptography" in project["dependencies"] and project["version"] == "0.3.0"
