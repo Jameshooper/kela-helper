@@ -79,7 +79,7 @@ def test_read_application_end_to_end_with_fake_ocr(tmp_path):
 
     def field(img):
         calls.append(img.shape)
-        return ("3.3.2026", 92.0) if img.shape[1] < 400 else ("131052-308T", 90.0)
+        return ("3.3.2026", 92.0) if img.shape[1] < 900 else ("131052-308T", 90.0)
 
     r = read_application(photos, XY, blank_for(blank), ocr_text=lambda img: "XY 1  01.24 Hakemus", ocr_field=field)
     assert (r.form_code, r.form_version, r.language) == ("XY1", "01.24", "fi")
@@ -227,3 +227,28 @@ def test_code_is_found_when_first_photo_is_not_page_one(tmp_path):
     blank, photos = setup(tmp_path, {"id": "131052-308T"}, pages=2)
     r = read_application(list(reversed(photos)), XY, blank_for(blank), ocr_field=fake_field)
     assert r.form_code == "XY1" and next(f for f in r.fields if f.name == "TX 101").value == "131052-308T"
+
+
+def test_real_tesseract_reads_typed_boxes_in_a_dim_photo(tmp_path):
+    # Typed details on grey, unevenly lit paper: the form's own box lines must not end up in the text.
+    from formfixtures import dim_photo
+    blank = blank_pdf(tmp_path / "blank.pdf")
+    rd = tmp_path / "r"
+    rd.mkdir()
+    flat = filled_pdf(tmp_path / "flat.pdf", {"id": "131052-308T", "date": "22.10.2026"})
+    shot = dim_photo(render(flat, rd)[0], tmp_path / "dim.jpg")
+    r = read_application([shot], XY, blank_for(blank), form_hint=("XY1", "fi"))
+    by = {f.name: f for f in r.fields}
+    assert by["TX 101"].value.replace(" ", "") == "131052-308T"
+    assert by["TX 103"].value == "22.10.2026"
+    assert by["TX 102"].value == "" and not by["TX 102"].unsure
+
+
+def test_flat_scraps_of_line_are_not_words():
+    from kelahelper.reader import words_from_tsv
+    head = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+    rows = ["5\t1\t1\t1\t1\t1\t58\t84\t342\t70\t93.0\tEsimerkkikatu", "5\t1\t1\t1\t1\t2\t385\t80\t27\t78\t47.0\t1",
+            "5\t1\t1\t1\t1\t3\t426\t84\t64\t50\t92.0\tB9", "5\t1\t1\t1\t1\t4\t1072\t152\t30\t2\t93.0\tN",
+            "5\t1\t1\t1\t1\t5\t1200\t80\t8\t36\t83.0\t|"]
+    text, conf = words_from_tsv(head + "\n".join(rows))
+    assert text == "Esimerkkikatu 1 B9" and round(conf) == 77

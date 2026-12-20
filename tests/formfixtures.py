@@ -95,3 +95,16 @@ def photo(png: Path, out: Path, angle: float = 3.0, scale: float = 0.95) -> Path
     warped = cv2.warpAffine(img, m, (w, h), borderValue=235)
     cv2.imwrite(str(out), cv2.GaussianBlur(warped, (3, 3), 0))
     return out
+
+
+def dim_photo(png: Path, out: Path) -> Path:
+    """A phone photo in room light: grey paper getting darker to one side, slightly tilted, soft."""
+    img = cv2.imread(str(png), cv2.IMREAD_GRAYSCALE)
+    h, w = img.shape
+    m = cv2.getRotationMatrix2D((w / 2, h / 2), 1.5, 0.97)
+    img = cv2.warpAffine(img, m, (w, h), borderValue=120).astype(np.float32)
+    img = img * np.tile(np.linspace(0.62, 0.78, w), (h, 1))
+    img = cv2.GaussianBlur(img, (3, 3), 0.8)
+    noise = np.random.default_rng(7).normal(0, 4, img.shape)
+    cv2.imwrite(str(out), np.clip(img + noise, 0, 255).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 80])
+    return out

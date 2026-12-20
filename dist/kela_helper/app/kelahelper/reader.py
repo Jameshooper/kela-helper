@@ -32,6 +32,10 @@ DATE_LABELS = ("paivamaara", "date", "pvm")
 TICK_ON, UNSURE_LOW, UNSURE_HIGH = 0.12, 0.06, 0.20
 INK_MIN_SHARE, INK_MIN_PIXELS = 0.004, 25
 OCR_SURE = 60.0
+SPECK_PX = 12     # marks smaller than this are dust, not writing
+FLAT_SHARE = 0.25  # a 'word' under a quarter of the line's height is a scrap of line
+TALL_PX = 220     # a prepared field picture taller than this holds more than one line
+STRAY = re.compile(r"^[|_\-—–=~:;,.'\"`]+$")
 FIT_MIN = 0.6  # share of the blank's printed ink that must reappear in a lined-up photo
 
 
@@ -193,6 +197,32 @@ def _extra_ink(photo: np.ndarray, blank: np.ndarray, box: tuple[int, int, int, i
     return (p & ~b)[sl], b[sl]
 
 
+def field_image(photo: np.ndarray, blank: np.ndarray, box: tuple[int, int, int, int],
+                margin: int = 20) -> tuple[np.ndarray, int]:
+    """The writing in one field, black on white at twice the size, without the paper's shade or
+    the form's own print: (picture, ink pixels). Looks a little past the box so a first letter
+    on its edge is whole, then keeps only marks centred in the box."""
+    x0, y0, x1, y1 = box
+    H, W = blank.shape
+    X0, Y0, X1, Y1 = max(0, x0 - margin), max(0, y0 - margin), min(W, x1 + margin), min(H, y1 + margin)
+    ink = _ink(photo[Y0:Y1, X0:X1]).astype(np.uint8)
+    printed = cv2.dilate(_ink(blank[Y0:Y1, X0:X1]).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2)
+    ink[printed > 0] = 0
+    for size in ((60, 1), (1, 40)):  # form lines a photo moved a pixel or two off the blank's
+        lines = cv2.morphologyEx(ink, cv2.MORPH_OPEN, cv2.getStructuringElement(cv2.MORPH_RECT, size))
+        ink[cv2.dilate(lines, np.ones((3, 3), np.uint8)) > 0] = 0
+    n, labels, stats, centres = cv2.connectedComponentsWithStats(ink, connectivity=8)
+    keep = np.zeros_like(ink)
+    for i in range(1, n):
+        cx, cy = centres[i]
+        if (stats[i, cv2.CC_STAT_AREA] >= SPECK_PX and x0 - X0 - 4 <= cx <= x1 - X0 + 4
+                and y0 - Y0 - 4 <= cy <= y1 - Y0 + 4):
+            keep[labels == i] = 1
+    img = np.where(keep > 0, 0, 255).astype(np.uint8)
+    img = cv2.resize(img, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    return cv2.copyMakeBorder(img, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255), int(keep.sum())
+
+
 def tick_state(photo: np.ndarray, blank: np.ndarray, box: tuple[int, int, int, int]) -> tuple[bool, bool]:
     """(ticked, unsure) for one tick box, from the share of new ink inside it."""
     x0, y0, x1, y1 = box
@@ -228,15 +258,23 @@ def default_ocr_text(img: np.ndarray) -> str:
     return _tesseract(img, "--psm", "6")
 
 
+def words_from_tsv(tsv: str) -> tuple[str, float]:
+    """The words in tesseract's TSV output and their mean confidence (0-100), leaving out bits
+    of leftover line: lone dashes and bars, and "words" far flatter than the rest."""
+    words = []
+    for line in tsv.splitlines()[1:]:
+        cols = line.split("\t")
+        if len(cols) == 12 and cols[11].strip() and float(cols[10]) >= 0 and not STRAY.match(cols[11].strip()):
+            words.append((cols[11].strip(), float(cols[10]), int(cols[9])))
+    tallest = max((h for _, _, h in words), default=0)
+    words = [w for w in words if w[2] >= FLAT_SHARE * tallest]
+    return " ".join(w for w, _, _ in words), (sum(c for _, c, _ in words) / len(words) if words else 0.0)
+
+
 def default_ocr_field(img: np.ndarray) -> tuple[str, float]:
     """Text in one field and tesseract's mean word confidence (0-100)."""
-    words, confs = [], []
-    for line in _tesseract(img, "--psm", "7", "tsv").splitlines()[1:]:
-        cols = line.split("\t")
-        if len(cols) == 12 and cols[11].strip() and float(cols[10]) >= 0:
-            words.append(cols[11].strip())
-            confs.append(float(cols[10]))
-    return " ".join(words), (sum(confs) / len(confs) if confs else 0.0)
+    psm = "6" if img.shape[0] > TALL_PX else "7"
+    return words_from_tsv(_tesseract(img, "--psm", psm, "tsv"))
 
 
 # ---------- the whole application ----------
@@ -378,15 +416,12 @@ def read_application(files: list[Path], index: FormIndex,
                 ticked, unsure = tick_state(aligned, b, box)
                 fields.append(Field(_field_name(w), w.label, "check", i + 1, "on" if ticked else "", unsure))
                 continue
-            extra, blank_ink = _extra_ink(aligned, b, box)
-            if extra.size == 0 or extra.sum() < INK_MIN_PIXELS or extra.mean() < INK_MIN_SHARE:
+            img, ink = field_image(aligned, b, box)
+            x0, y0, x1, y1 = box
+            if ink < INK_MIN_PIXELS or ink < INK_MIN_SHARE * max(1, (x1 - x0) * (y1 - y0)):
                 fields.append(Field(_field_name(w), w.label, "text", i + 1, ""))
                 continue
-            x0, y0, x1, y1 = box
-            crop = aligned[y0:y1, x0:x1].copy()
-            crop[blank_ink] = 255  # drop the form's own printed lines
-            crop = cv2.copyMakeBorder(crop, 4, 4, 4, 4, cv2.BORDER_CONSTANT, value=255)
-            value, conf = ocr_field(crop)
+            value, conf = ocr_field(img)
             value = value.strip()
             fields.append(Field(_field_name(w), w.label, "text", i + 1, value, not value or conf < OCR_SURE))
     return _finish(code, version, lang, fields, head, notes)
