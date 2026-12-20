@@ -1,4 +1,4 @@
-# kelahelper
+# kela-helper
 
 Kela helper prepares Finnish Kela benefit forms. It runs as a Home Assistant add-on (`addon/`, see
 `addon/README.md`), and a small integration (`custom_components/kela`) puts it in the sidebar and on

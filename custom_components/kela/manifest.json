@@ -10,10 +10,10 @@
     "@jameshooper"
   ],
   "config_flow": true,
-  "documentation": "https://github.com/jameshooper/kelahelper",
+  "documentation": "https://github.com/jameshooper/kela-helper",
   "integration_type": "service",
   "iot_class": "calculated",
-  "issue_tracker": "https://github.com/jameshooper/kelahelper/issues",
+  "issue_tracker": "https://github.com/jameshooper/kela-helper/issues",
   "requirements": [],
   "single_config_entry": true,
   "version": "0.2.0"
