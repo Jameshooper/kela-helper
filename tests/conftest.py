@@ -1,7 +1,28 @@
+import os
 from pathlib import Path
 
 import pytest
+from flask.testing import FlaskClient
 from reportlab.pdfgen import canvas
+
+os.environ.setdefault("KELA_KDF_LOG2N", "10")  # fast key derivation in tests; the app uses 2^17
+
+
+class CsrfClient(FlaskClient):
+    """Test client that adds the session's CSRF token to every form POST, like the app's own pages do."""
+
+    csrf = True
+
+    def open(self, *args, **kwargs):
+        method = kwargs.get("method", "GET")
+        data = kwargs.get("data")
+        if self.csrf and method == "POST" and (data is None or isinstance(data, dict)) and "json" not in kwargs:
+            with self.session_transaction() as s:
+                token = s.setdefault("csrf", "test-csrf-token")
+            data = dict(data or {})
+            data.setdefault("csrf", token)
+            kwargs["data"] = data
+        return super().open(*args, **kwargs)
 
 
 @pytest.fixture
@@ -17,17 +38,29 @@ def blank_form(tmp_path: Path) -> Path:
     return path
 
 
-PIN = "123456"
+PIN = "1234567890"
 _APPS = {}
 
 
+def legacy_pin(data_dir, pin=PIN):
+    """pin.json as Kela helper 0.2 wrote it: a scrypt hash of the PIN, and no keys.json yet."""
+    import hashlib
+    import json
+    salt = b"0123456789abcdef"
+    h = hashlib.scrypt(pin.encode(), salt=salt, n=2**14, r=8, p=1, dklen=32)
+    Path(data_dir).mkdir(parents=True, exist_ok=True)
+    (Path(data_dir) / "pin.json").write_text(json.dumps({"salt": salt.hex(), "hash": h.hex(), "failures": 0,
+                                                         "locked_until": None}))
+
+
 def make_client(tmp_path, fetch=None, today=None, now=None, unlocked=True, pin_set=True, reader=None, background=False,
-                clock=None):
+                clock=None, legacy=False):
     """Build an app and a test client; by default the PIN is set and the client is unlocked."""
     from datetime import date, datetime
 
     from kelahelper.app import create_app
     from kelahelper.auth import set_pin
+    from kelahelper.keys import create_keys, mark_recovery_shown
 
     def default_fetch(url, dest):
         raise AssertionError("network fetch not expected in this test")
@@ -43,8 +76,13 @@ def make_client(tmp_path, fetch=None, today=None, now=None, unlocked=True, pin_s
         **({"clock": clock} if clock else {}),
     )
     app.config["TESTING"] = True
-    if pin_set or unlocked:
+    app.test_client_class = CsrfClient
+    if legacy:  # updating from 0.2: the first unlock makes keys.json
+        legacy_pin(data_dir)
+    elif pin_set or unlocked:
         set_pin(data_dir, PIN)
+        create_keys(data_dir, PIN)
+        mark_recovery_shown(data_dir)
     client = app.test_client()
     if unlocked:
         client.post("unlock", data={"pin": PIN})

@@ -27,7 +27,8 @@ def test_no_absolute_links_and_no_outside_assets(tmp_path):
     for p in PAGES:
         html = client.get(p).get_data(as_text=True)
         assert not re.search(r'(href|action|src)="/', html), p
-        assert "<script src=" not in html and 'rel="stylesheet"' not in html, p
+        assert re.findall(r'<script[^>]*>', html) == ['<script src="static/app.js" defer>'], p
+        assert 'rel="stylesheet"' not in html and " on" + "change=" not in html and " on" + "submit=" not in html, p
 
 
 def test_home_shows_four_task_tiles(tmp_path):

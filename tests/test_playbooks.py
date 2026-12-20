@@ -39,6 +39,6 @@ def test_is_stale_true_at_91_days_false_at_90():
 
 
 def test_seed_playbook_loads():
-    pb = load_playbook(Path("playbooks/travel_taxi.yaml"))
+    pb = load_playbook(Path(__file__).resolve().parent.parent / "kelahelper" / "data" / "playbooks" / "travel_taxi.yaml")
     assert pb.id == "travel_taxi"
     assert any("transport-by-taxi" in u for u in pb.source_urls)

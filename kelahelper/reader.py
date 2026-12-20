@@ -6,7 +6,10 @@ Everything runs on this machine; nothing is sent anywhere.
 """
 from __future__ import annotations
 
+import os
 import re
+import resource
+import struct
 import subprocess
 import unicodedata
 from dataclasses import asdict, dataclass, field
@@ -14,8 +17,9 @@ from datetime import date
 from pathlib import Path
 from typing import Callable
 
-import cv2
-import numpy as np
+os.environ.setdefault("OPENCV_IO_MAX_IMAGE_PIXELS", str(50_000_000))  # before cv2 loads
+import cv2  # noqa: E402
+import numpy as np  # noqa: E402
 
 from kelahelper.applications import Field
 from kelahelper.autolabel import Widget, form_widgets
@@ -25,6 +29,11 @@ from kelahelper.vault import ram_tmpdir
 
 DPI = 200
 SCALE = DPI / 72
+MAX_PIXELS = 40_000_000      # an upright A4 photo at 600 dpi is about 35 million pixels
+MAX_PAGES = 12
+MAX_PAGE_POINTS = 1700       # A3 is 842 x 1191 pt; a page bigger than this is not a form
+TOOL_MEMORY = 1 << 30        # pdftoppm and tesseract may use at most 1 GiB each
+TOOL_CPU_SECONDS = 120
 CODE_RE = re.compile(r"\b([A-Z]{1,3}) ?-? ?(\d{1,3})(e?)\b(?:\s+(\d{2}\.\d{2})\b)?")
 DATE_RE = re.compile(r"(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4}|\d{2})\b")
 SIGNATURE_DATE_LABELS = ("paikka ja aika", "paivays", "place and date", "date and place")
@@ -37,6 +46,61 @@ FLAT_SHARE = 0.25  # a 'word' under a quarter of the line's height is a scrap of
 TALL_PX = 220     # a prepared field picture taller than this holds more than one line
 STRAY = re.compile(r"^[|_\-—–=~:;,.'\"`]+$")
 FIT_MIN = 0.6  # share of the blank's printed ink that must reappear in a lined-up photo
+
+
+class TooLarge(ValueError):
+    """An upload too big to read safely (huge picture or page)."""
+
+
+def _tool_limits() -> None:  # runs in the child process before pdftoppm or tesseract starts
+    resource.setrlimit(resource.RLIMIT_AS, (TOOL_MEMORY, TOOL_MEMORY))
+    resource.setrlimit(resource.RLIMIT_CPU, (TOOL_CPU_SECONDS, TOOL_CPU_SECONDS))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
+def run_tool(cmd: list[str], timeout: int, **kw) -> subprocess.CompletedProcess:
+    """pdftoppm or tesseract on an untrusted file: no shell, memory, CPU and time capped, no core dump."""
+    return subprocess.run(cmd, timeout=timeout, preexec_fn=_tool_limits, **kw)  # noqa: S603,PLW1510
+
+
+def image_size(path: Path) -> tuple[int, int] | None:
+    """(width, height) from a PNG or JPEG header, without decoding the picture."""
+    with open(path, "rb") as f:
+        head = f.read(32)
+        if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
+            return struct.unpack(">II", head[16:24])
+        if head[:2] != b"\xff\xd8":
+            return None
+        f.seek(2)
+        while True:
+            marker = f.read(2)
+            if len(marker) < 2 or marker[0] != 0xFF:
+                return None
+            if marker[1] in (0xD8, 0x01) or 0xD0 <= marker[1] <= 0xD7:
+                continue
+            size = struct.unpack(">H", f.read(2))[0]
+            if 0xC0 <= marker[1] <= 0xCF and marker[1] not in (0xC4, 0xC8, 0xCC):
+                h, w = struct.unpack(">xHH", f.read(5))
+                return w, h
+            f.seek(size - 2, 1)
+
+
+def check_pdf_pages(pdf: Path) -> None:
+    """Refuse PDFs with too many pages or pages far bigger than a form."""
+    from pypdf import PdfReader
+    try:
+        reader = PdfReader(str(pdf))
+        pages = reader.pages
+        if len(pages) > 50:
+            raise TooLarge("This PDF has too many pages. Upload only the application's pages.")
+        for page in list(pages)[:MAX_PAGES]:
+            box = page.mediabox
+            if float(box.width) > MAX_PAGE_POINTS or float(box.height) > MAX_PAGE_POINTS:
+                raise TooLarge("This PDF's pages are far bigger than a form. Please upload the form itself.")
+    except TooLarge:
+        raise
+    except Exception:  # noqa: BLE001 - unreadable here; pdftoppm decides
+        return
 
 
 @dataclass
@@ -76,9 +140,9 @@ def render_pdf(pdf: Path, dpi: int = DPI, first: int | None = None, last: int | 
         cmd = ["pdftoppm", "-r", str(dpi), "-gray", "-png"]
         if first:
             cmd += ["-f", str(first)]
-        if last:
-            cmd += ["-l", str(last)]
-        subprocess.run(cmd + [str(pdf), f"{tmp}/p"], check=True, timeout=120, capture_output=True)
+        cmd += ["-l", str(min(last or MAX_PAGES, MAX_PAGES))]
+        check_pdf_pages(pdf)
+        run_tool(cmd + ["--", str(pdf), f"{tmp}/p"], timeout=120, check=True, capture_output=True)
         return [cv2.imread(str(p), cv2.IMREAD_GRAYSCALE) for p in sorted(Path(tmp).glob("p*.png"),
                                                                        key=lambda p: int(re.sub(r"\D", "", p.stem)))]
 
@@ -93,8 +157,13 @@ def load_pages(files: list[Path], dpi: int = DPI) -> list[np.ndarray]:
     pages: list[np.ndarray] = []
     for f in files:
         if is_pdf(f):
-            pages += render_pdf(f, dpi, last=12)
+            pages += render_pdf(f, dpi, last=MAX_PAGES)
         else:
+            size = image_size(f)
+            if size is None:
+                raise ValueError("Could not open the image.")
+            if size[0] * size[1] > MAX_PIXELS:
+                raise TooLarge("This picture is too large to read. Please upload a smaller photo (under 40 megapixels).")
             img = cv2.imread(str(f), cv2.IMREAD_GRAYSCALE)  # applies the EXIF orientation
             if img is None:
                 raise ValueError("Could not open the image.")
@@ -248,7 +317,7 @@ def _tesseract(img: np.ndarray, *args: str) -> str:
         with ram_tmpdir() as tmp:
             p = f"{tmp}/i.png"
             cv2.imwrite(p, img)
-            r = subprocess.run(["tesseract", p, "-", "-l", "fin+eng", *args], capture_output=True, text=True, timeout=90)
+            r = run_tool(["tesseract", p, "-", "-l", "fin+eng", *args], timeout=90, capture_output=True, text=True)
             return r.stdout
     except (OSError, subprocess.SubprocessError):
         return ""
@@ -368,6 +437,7 @@ def read_application(files: list[Path], index: FormIndex,
                      ) -> ReadResult:
     files = [Path(f) for f in files]
     if len(files) == 1 and is_pdf(files[0]):
+        check_pdf_pages(files[0])
         digital = _read_digital(files[0], index, form_hint)
         if digital:
             return digital

@@ -73,13 +73,13 @@ def test_migration_seals_everything_and_keeps_data(tmp_path, old_data):
     assert profiles.load("me").first_name == "Anna" and "Anna Virtanen" in dict(profiles.list()).values()
     from datetime import date
     assert Tracker(tmp_path / "tracker.db", lambda: SEALER).due_soon(date(2026, 12, 20))[0].benefit_id == "sv4"
-    assert SEALER.open((tmp_path / "filled" / "SV4-1.pdf").read_bytes()).startswith(b"%PDF")
+    assert SEALER.open((tmp_path / "filled" / "SV4-1.pdf").read_bytes(), "filled/SV4-1.pdf").startswith(b"%PDF")
     assert encrypt_existing(tmp_path, SEALER) == 0
 
 
 def test_migration_resumes_after_partial_run(tmp_path, old_data):
     me = tmp_path / "profiles" / "me.json"
-    me.write_bytes(SEALER.seal(me.read_bytes()))  # this one was done before the add-on stopped
+    me.write_bytes(SEALER.seal(me.read_bytes(), "profiles/me.json"))  # this one was done before the add-on stopped
     encrypt_existing(tmp_path, SEALER)
     assert ProfileStore(tmp_path, lambda: SEALER).load("me").first_name == "Anna"  # not sealed twice
     assert ApplicationStore(tmp_path / "applications.db", tmp_path / "originals", lambda: SEALER).get(7) is not None
@@ -105,7 +105,7 @@ def test_fresh_install_has_no_sealed_data(tmp_path):
 def test_legacy_profile_json_removed_even_if_me_exists(tmp_path):
     (tmp_path / "profile.json").write_text('{"first_name": "Jim"}', encoding="utf-8")
     (tmp_path / "profiles").mkdir()
-    (tmp_path / "profiles" / "me.json").write_bytes(SEALER.seal(b'{"first_name": "Jim"}'))  # stopped before unlink
+    (tmp_path / "profiles" / "me.json").write_bytes(SEALER.seal(b'{"first_name": "Jim"}', "profiles/me.json"))  # stopped before unlink
     encrypt_existing(tmp_path, SEALER)
     assert not (tmp_path / "profile.json").exists()
 
@@ -123,7 +123,43 @@ def test_name_based_profile_ids_become_opaque(tmp_path, old_data):
     assert new != "anna" and profiles.load(new).first_name == "Anna" and profiles.load("me").first_name == "Anna"
     store = ApplicationStore(tmp_path / "applications.db", tmp_path / "originals", lambda: SEALER)
     assert store.get(8).profile_id == new and store.get(7).profile_id == "me"
-    job = json.loads(SEALER.open((tmp_path / "jobs" / ("a" * 32) / "job.json").read_bytes()))
+    job = json.loads(SEALER.open((tmp_path / "jobs" / ("a" * 32) / "job.json").read_bytes(), f"jobs/{'a' * 32}/job.json"))
     assert job["profile_id"] == new
     encrypt_existing(tmp_path, SEALER)  # running again changes nothing
     assert next(i for i, label in profiles.list() if label == "Anna Virtanen") == new
+
+
+def kh1(data: bytes) -> bytes:
+    """A blob as Kela helper 0.3 sealed it (no file context)."""
+    import os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = os.urandom(12)
+    return b"KH1" + nonce + AESGCM(bytes(32)).encrypt(nonce, data, b"KH1")
+
+
+def test_0_3_blobs_are_resealed_bound_to_their_file(tmp_path):
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "index.json").write_bytes(kh1(b'{"me": "Me"}'))
+    (tmp_path / "profiles" / "me.json").write_bytes(kh1(b'{"first_name": "Jim"}'))
+    t = Tracker(tmp_path / "tracker.db", lambda: SEALER)
+    with sqlite3.connect(tmp_path / "tracker.db") as db:
+        db.execute("INSERT INTO entries (id, blob) VALUES (1, ?)",
+                   (kh1(b'{"benefit_id": "sv4", "submitted_on": "2026-12-01", "deadline": "2027-06-01"}'),))
+    assert encrypt_existing(tmp_path, SEALER) > 0
+    for f in (tmp_path / "profiles").iterdir():
+        assert f.read_bytes().startswith(b"KH2")
+    assert ProfileStore(tmp_path, lambda: SEALER).load("me").first_name == "Jim"
+    assert t.all()[0].benefit_id == "sv4"
+    assert encrypt_existing(tmp_path, SEALER) == 0
+
+
+def test_interrupted_migration_still_vacuums_old_plaintext(tmp_path, old_data):
+    from unittest.mock import patch
+    import kelahelper.migrate as m
+    with patch.object(m, "_vacuum_if_dirty", side_effect=OSError("stopped")):
+        with pytest.raises(OSError):
+            encrypt_existing(tmp_path, SEALER)
+    encrypt_existing(tmp_path, SEALER)  # the next unlock finishes the job
+    for name in ("applications.db", "tracker.db"):
+        raw = (tmp_path / name).read_bytes()
+        assert b"010190-123A" not in raw and b"Henkil" not in raw and b"2027-01-02" not in raw, name

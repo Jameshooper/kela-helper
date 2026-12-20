@@ -1,5 +1,5 @@
 name: Kela Helper
-version: "0.3.2"
+version: "0.4.0"
 slug: kela_helper
 description: Prepares Kela applications. You always submit them yourself in OmaKela.
 arch:
@@ -10,6 +10,10 @@ startup: application
 boot: auto
 ingress: true
 ingress_port: 8099
+# Downloaded blank forms and filled forms (deleted after a day) are not worth keeping in backups.
+backup_exclude:
+  - forms/*
+  - filled/*
 panel_icon: mdi:file-document-edit
 panel_title: Kela
 panel_admin: true

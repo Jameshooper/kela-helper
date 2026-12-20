@@ -25,9 +25,10 @@ def jobs(tmp_path, run=None, background=False):
 
 
 def edit_meta(path, **changes):
-    data = json.loads(SEALER.open(path.read_bytes()))
+    ctx = f"jobs/{path.parent.name}/job.json"
+    data = json.loads(SEALER.open(path.read_bytes(), ctx))
     data.update(changes)
-    path.write_bytes(SEALER.seal(json.dumps(data).encode()))
+    path.write_bytes(SEALER.seal(json.dumps(data).encode(), ctx))
 
 
 def test_job_runs_and_keeps_result(tmp_path):
@@ -48,7 +49,7 @@ def test_job_runs_and_keeps_result(tmp_path):
     assert seen["data"] == [JPG, b"%PDF-1.4"]  # the reader sees plain bytes...
     assert not seen["dir"].exists()  # ...in a temp folder removed after the read
     for f in (tmp_path / "jobs" / jid).iterdir():  # ...while everything on disk is sealed
-        assert f.read_bytes().startswith(b"KH1")
+        assert f.read_bytes().startswith(b"KH2")
     assert seen["hint"] == ("SV4", "fi")
 
 
@@ -108,10 +109,12 @@ def test_job_files_are_private(tmp_path):
 
 
 def test_stale_reading_job_reports_failed(tmp_path):
-    j = jobs(tmp_path, background=True, run=lambda files, hint: time.sleep(5) or result())
+    gate = threading.Event()
+    j = jobs(tmp_path, background=True, run=lambda files, hint: gate.wait(5) and result())
     jid = j.start("me", [("a.jpg", JPG)], keep=False)
     edit_meta(tmp_path / "jobs" / jid / "job.json", created=time.time() - 700)
     job = j.get(jid)
+    gate.set()  # free the single reader thread for the next test
     assert job.status == "failed" and job.error
 
 

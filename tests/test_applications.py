@@ -13,8 +13,8 @@ def store(tmp_path):
 
 def sealed_photo(tmp_path):
     photo = tmp_path / "in-1.jpg"
-    photo.write_bytes(SEALER.seal(b"\xff\xd8photo"))
-    return photo
+    photo.write_bytes(SEALER.seal(b"\xff\xd8photo", "jobs/j1/in-1.jpg"))
+    return [("jobs/j1/in-1.jpg", photo)]
 
 
 def fields():
@@ -58,7 +58,7 @@ def test_update_changes_values_code_date_and_person(tmp_path):
 def test_delete_removes_row_fields_and_originals(tmp_path):
     s = store(tmp_path)
     photo = sealed_photo(tmp_path)
-    i = add(s, originals=[photo])
+    i = add(s, originals=photo)
     assert (tmp_path / "originals" / str(i)).is_dir()
     s.delete(i)
     assert s.get(i) is None
@@ -85,9 +85,9 @@ def test_latest_for_picks_newest_of_that_code(tmp_path):
 def test_original_bytes_rejects_unknown_names(tmp_path):
     s = store(tmp_path)
     photo = sealed_photo(tmp_path)
-    i = add(s, originals=[photo])
+    i = add(s, originals=photo)
     name = s.get(i).originals[0]
-    assert (tmp_path / "originals" / str(i) / name).read_bytes().startswith(b"KH1")
+    assert (tmp_path / "originals" / str(i) / name).read_bytes().startswith(b"KH2")
     assert s.original_bytes(i, name) == b"\xff\xd8photo"
     assert s.original_bytes(i, "../applications.db") is None
     assert s.original_bytes(999, name) is None
@@ -104,7 +104,7 @@ def test_db_holds_no_plaintext(tmp_path):
 def test_files_are_private(tmp_path):
     s = store(tmp_path)
     photo = sealed_photo(tmp_path)
-    i = add(s, originals=[photo])
+    i = add(s, originals=photo)
     assert stat.S_IMODE((tmp_path / "applications.db").stat().st_mode) == 0o600
     assert stat.S_IMODE((tmp_path / "originals" / str(i) / s.get(i).originals[0]).stat().st_mode) == 0o600
     assert stat.S_IMODE((tmp_path / "originals" / str(i)).stat().st_mode) == 0o700

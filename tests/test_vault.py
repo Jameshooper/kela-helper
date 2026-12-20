@@ -7,21 +7,38 @@ from kelahelper.vault import Sealer, Vault, is_sealed, ram_tmpdir
 
 def test_seal_round_trip_and_format():
     s = Sealer(bytes(32))
-    blob = s.seal(b"hello")
-    assert blob[:3] == b"KH1" and b"hello" not in blob and s.open(blob) == b"hello"
+    blob = s.seal(b"hello", "profiles/a.json")
+    assert blob[:3] == b"KH2" and b"hello" not in blob and s.open(blob, "profiles/a.json") == b"hello"
     assert is_sealed(blob) and not is_sealed(b"hello")
-    assert s.seal(b"hello") != blob  # random nonce
+    assert s.seal(b"hello", "profiles/a.json") != blob  # random nonce
+
+
+def test_blob_cannot_be_moved_to_another_file():
+    s = Sealer(bytes(32))
+    blob = s.seal(b"anna", "profiles/a.json")
+    with pytest.raises(ValueError):
+        s.open(blob, "profiles/b.json")  # a swapped file is refused
+
+
+def test_legacy_blobs_open_only_when_asked():
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    nonce = bytes(12)
+    old = b"KH1" + nonce + AESGCM(bytes(32)).encrypt(nonce, b"old", b"KH1")
+    s = Sealer(bytes(32))
+    assert s.open(old, "x", legacy=True) == b"old"
+    with pytest.raises(ValueError):
+        s.open(old, "x")
 
 
 def test_open_rejects_tamper_and_wrong_key():
-    blob = bytearray(Sealer(bytes(32)).seal(b"x"))
+    blob = bytearray(Sealer(bytes(32)).seal(b"x", "c"))
     blob[-1] ^= 1
     with pytest.raises(ValueError):
-        Sealer(bytes(32)).open(bytes(blob))
+        Sealer(bytes(32)).open(bytes(blob), "c")
     with pytest.raises(ValueError):
-        Sealer(b"\1" * 32).open(Sealer(bytes(32)).seal(b"x"))
+        Sealer(b"\1" * 32).open(Sealer(bytes(32)).seal(b"x", "c"), "c")
     with pytest.raises(ValueError):
-        Sealer(bytes(32)).open(b"plain")
+        Sealer(bytes(32)).open(b"plain", "c")
 
 
 def test_vault_idle_lock_and_epoch():

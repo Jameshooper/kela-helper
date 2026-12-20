@@ -160,7 +160,7 @@ def test_preview_mentions_previous_application(tmp_path):
     client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
     _store_previous(tmp_path)
     html = client.get("forms/SV4").get_data(as_text=True)
-    assert "Also using your SV 4 of 3 Mar 2026 (2 answers, 1 ticks)" in html
+    assert "Also using your SV 4 of 3 Mar 2026 (1 answer, 1 tick;" in html
     assert 'name="use_previous"' in html and 'form="fill"' in html and 'id="fill"' in html
 
 

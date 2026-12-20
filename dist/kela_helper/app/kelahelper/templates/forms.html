@@ -8,8 +8,8 @@
     <button class="btn btn-primary">Search</button>
   </div>
   <div class="seg" role="radiogroup" aria-label="Language">
-    <label><input type="radio" name="lang" value="fi" {% if lang == 'fi' %}checked{% endif %} onchange="this.form.submit()"><span>Suomi</span></label>
-    <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %} onchange="this.form.submit()"><span>English</span></label>
+    <label><input type="radio" name="lang" value="fi" {% if lang == 'fi' %}checked{% endif %} data-autosubmit><span>Suomi</span></label>
+    <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %} data-autosubmit><span>English</span></label>
   </div>
 </form>
 {% if q and not results %}

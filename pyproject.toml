@@ -1,8 +1,8 @@
 [project]
 name = "kelahelper"
-version = "0.3.2"
+version = "0.4.0"
 requires-python = ">=3.11"
-dependencies = ["flask", "pypdf", "pyyaml", "pdfminer.six", "opencv-python-headless", "numpy", "cryptography"]
+dependencies = ["flask", "pypdf", "pyyaml", "pdfminer.six", "opencv-python-headless", "numpy", "cryptography", "tzdata"]
 
 [project.optional-dependencies]
 test = ["pytest", "reportlab"]
@@ -15,4 +15,4 @@ testpaths = ["tests"]
 packages = ["kelahelper", "kelahelper.forms"]
 
 [tool.setuptools.package-data]
-kelahelper = ["templates/*.html", "static/*", "data/*.json"]
+kelahelper = ["templates/*.html", "static/*", "data/*.json", "data/playbooks/*.yaml"]

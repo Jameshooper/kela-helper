@@ -4,12 +4,15 @@
 {% from "_person_picker.html" import person_picker with context %}
 {% block body %}
 <p class="muted">Prepare Kela applications here. You always submit them yourself in OmaKela.</p>
+{% if short_pin %}<p class="warn">Your PIN is shorter than {{ min_pin }} digits. A short PIN can be guessed by anyone who gets a copy of your data. <a href="change-pin">Choose a longer PIN</a>.</p>{% endif %}
+{% if tracked %}<p class="note">Saved. The claim deadline is listed below.</p>{% endif %}
 <section class="card">{{ person_picker(profiles, active, "") }}</section>
 {% if due %}
 <section class="card">
-  <p class="group-title">Coming up</p>
+  <p class="group-title">Claim deadlines</p>
   <ul class="list">
-  {% for r in due %}<li><div class="row"><span class="badge-icon">{{ icon("calendar") }}</span><span>{{ r.benefit_id|upper }}: claim by <strong>{{ r.deadline.isoformat() }}</strong></span></div></li>{% endfor %}
+  {% for r in due %}<li><div class="row"><span class="badge-icon">{{ icon("calendar") }}</span><span>{{ r.benefit_id|upper }} for {{ r.submitted_on.isoformat()|nicedate }}: claim by <strong>{{ r.deadline.isoformat() }}</strong>{% if r.id in soon %} <span class="badge">soon</span>{% endif %}</span>
+    <form method="post" action="track/{{ r.id }}/delete" data-confirm="Remove this reminder?" class="row-action"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet" aria-label="Remove this reminder">Remove</button></form></div></li>{% endfor %}
   </ul>
 </section>
 {% endif %}
@@ -19,4 +22,6 @@
   <a class="tile" href="profile"><span class="badge-icon">{{ icon("profile") }}</span><span><span class="tile-title">Profile</span><span class="tile-text">Name, ID and bank account used to pre-fill forms</span></span></a>
   <a class="tile" href="mcp-token"><span class="badge-icon">{{ icon("link") }}</span><span><span class="tile-title">Connect Claude</span><span class="tile-text">Let Claude find and prepare forms</span></span></a>
 </div>
+<form method="post" action="lock"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn">Lock now</button></form>
+<p class="muted"><a href="change-pin">Change PIN</a></p>
 {% endblock %}

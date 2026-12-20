@@ -30,7 +30,7 @@ def test_profiles_on_disk_are_sealed(tmp_path, store):
     assert len(files) == 2
     for f in files:
         raw = f.read_bytes()
-        assert raw.startswith(b"KH1") and b"Anna" not in raw and b"FI21" not in raw
+        assert raw.startswith(b"KH2") and b"Anna" not in raw and b"FI21" not in raw
     assert store.load(pid).iban == "FI2112345600000785"
     assert (pid, "Anna Virtanen") in store.list()
 

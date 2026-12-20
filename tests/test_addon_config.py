@@ -38,17 +38,33 @@ def test_build_assembles_self_contained_addon_folder(tmp_path: Path):
     subprocess.run(["bash", str(ADDON / "build.sh"), str(out)], check=True)
     for rel in ["config.yaml", "Dockerfile", "run.sh", "app/kelahelper/app.py",
                 "app/kelahelper/templates/base.html", "app/kelahelper/static/manifest.webmanifest",
-                "app/playbooks/travel_taxi.yaml", "app/pyproject.toml"]:
+                "app/kelahelper/data/playbooks/travel_taxi.yaml", "app/pyproject.toml", "requirements.lock",
+                "app/kelahelper/static/app.js"]:
         assert (out / rel).exists(), rel
     names = {p.name for p in out.rglob("*")}
     assert not names & {"tests", ".venv", "__pycache__", "profile.json", "pin.json"}
 
 
-def test_version_032_ships_cryptography():
+def test_version_040_ships_cryptography_and_tzdata():
     import tomllib
-    assert config()["version"] == "0.3.2"
+    assert config()["version"] == "0.4.0"
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert "cryptography" in project["dependencies"] and project["version"] == "0.3.2"
+    assert {"cryptography", "tzdata"} <= set(project["dependencies"]) and project["version"] == "0.4.0"
+
+
+def test_image_is_pinned_hashed_and_runs_unprivileged():
+    docker = (ADDON / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM python:3.12-slim@sha256:" in docker and "--require-hashes" in docker and "--no-deps /app" in docker
+    lock = (ADDON / "requirements.lock").read_text(encoding="utf-8")
+    pinned = [line for line in lock.splitlines() if line and not line.startswith((" ", "#"))]
+    assert pinned and all("==" in line for line in pinned)
+    assert lock.count("--hash=sha256:") >= len(pinned)
+    run = (ADDON / "run.sh").read_text(encoding="utf-8")
+    assert "setpriv --reuid=kela" in run and "KELA_REQUIRE_RAM_TMP=1" in run and "KELA_REQUIRE_INGRESS_SETUP=1" in run
+
+
+def test_backups_skip_cached_and_filled_forms():
+    assert {"forms/*", "filled/*"} <= set(config()["backup_exclude"])
 
 
 def test_temp_files_go_to_ram():

@@ -49,7 +49,8 @@ def test_scan_page_says_who_and_what_is_kept(tmp_path):
     client.post("profiles/new", data={"label": "Anna"})
     html = client.get("scan").get_data(as_text=True)
     assert "Saving to" in html and "<strong>Anna</strong>" in html
-    assert "Keep the original file" in html and "nothing is kept" not in html
+    assert "keep the original file" in html and "nothing is kept" not in html
+    assert '<input type="checkbox" name="keep">' in html  # off unless the person asks
     assert 'name="form"' in html and "Recognise it for me" in html
     assert 'multiple' in html
 
@@ -93,7 +94,7 @@ def test_save_stores_edited_values_and_ticks(tmp_path):
     a = apps[0]
     assert (a.form_code, a.form_date) == ("SV4", "2026-03-03")
     assert [f.value for f in a.fields] == ["131052-308T", "040 123 4567", ""]
-    assert r.headers["Location"] == f"../../../applications/{a.id}"
+    assert r.headers["Location"] == f"../../../applications/{a.id}?saved=1"
     assert client.get(url).status_code == 404  # job gone
 
 
@@ -148,7 +149,7 @@ def test_keep_on_stores_original_private(tmp_path):
     a = store(tmp_path).list_for("me")[0]
     assert store(tmp_path).original_bytes(a.id, a.originals[0]) == JPG
     p = tmp_path / "data" / "originals" / str(a.id) / a.originals[0]
-    assert p.read_bytes().startswith(b"KH1") and stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert p.read_bytes().startswith(b"KH2") and stat.S_IMODE(p.stat().st_mode) == 0o600
 
 
 def test_several_large_photos_accepted(tmp_path):

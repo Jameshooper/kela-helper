@@ -47,7 +47,7 @@ def test_edit_fills_missing_value_and_ticks_box(tmp_path):
     i = add(tmp_path)
     r = client.post(f"applications/{i}", data={"profile": "me", "form_code": "SV 4", "form_date": "2026-03-04",
                                               "v0": "131052-308T", "v1": "040 123 4567", "c2": "on"})
-    assert r.status_code == 302 and r.headers["Location"] == f"{i}"
+    assert r.status_code == 302 and r.headers["Location"] == f"{i}?saved=1"
     a = store(tmp_path).get(i)
     assert [f.value for f in a.fields] == ["131052-308T", "040 123 4567", "on"] and a.form_date == "2026-03-04"
 
@@ -62,8 +62,8 @@ def test_delete_application(tmp_path):
 def test_download_original(tmp_path):
     client, _ = make_client(tmp_path)
     photo = tmp_path / "in-1.jpg"
-    photo.write_bytes(sealer_for(tmp_path).seal(b"\xff\xd8photo"))  # pending uploads are sealed
-    i = add(tmp_path, originals=[photo])
+    photo.write_bytes(sealer_for(tmp_path).seal(b"\xff\xd8photo", "jobs/j1/in-1.jpg"))  # pending uploads are sealed
+    i = add(tmp_path, originals=[("jobs/j1/in-1.jpg", photo)])
     html = client.get(f"applications/{i}").get_data(as_text=True)
     assert f'href="{i}/original/page-1.jpg"' in html
     r = client.get(f"applications/{i}/original/page-1.jpg")
