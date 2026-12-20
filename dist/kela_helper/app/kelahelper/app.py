@@ -29,6 +29,7 @@ from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
 from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
+from kelahelper.integration_install import STATUS as INTEGRATION_STATUS
 from kelahelper.fsutil import write_private
 from kelahelper.jobs import ScanJobs, ext_for
 from kelahelper.keys import (KeysUnreadable, create_keys, drop_token, keys_exist, mark_recovery_shown, new_recovery,
@@ -393,12 +394,29 @@ def create_app(
     def manifest():
         return send_from_directory(Path(app.static_folder), "manifest.webmanifest", mimetype="application/manifest+json")
 
+    def integration_notice() -> dict | None:
+        """What the add-on did to the Kela integration at start-up (integration_install.py), if not yet dismissed."""
+        try:
+            n = json.loads((data_dir / INTEGRATION_STATUS).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        if not isinstance(n, dict) or n.get("action") not in ("installed", "updated"):
+            return None
+        version = str(n.get("version", ""))
+        return {"action": n["action"], "version": version if re.fullmatch(r"\d{1,4}(\.\d{1,4}){0,3}", version) else ""}
+
     @app.get("/")
     def home():
         upcoming = tracker.upcoming(today())
         soon = {r.id for r in tracker.due_soon(today())}
         return render_template("home.html", due=upcoming, soon=soon, profiles=profiles.list(), active=active_id(),
-                               short_pin=session.get("short_pin"), tracked=request.args.get("tracked"))
+                               short_pin=session.get("short_pin"), tracked=request.args.get("tracked"),
+                               integration=integration_notice())
+
+    @app.post("/integration-notice/dismiss")
+    def dismiss_integration_notice():
+        (data_dir / INTEGRATION_STATUS).unlink(missing_ok=True)
+        return redirect("../")
 
     @app.route("/profile", methods=["GET", "POST"])
     def profile():

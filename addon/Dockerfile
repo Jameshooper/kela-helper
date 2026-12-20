@@ -12,6 +12,8 @@ COPY requirements.lock /tmp/requirements.lock
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.lock && rm /tmp/requirements.lock
 COPY app/ /app/
 RUN pip install --no-cache-dir --no-deps /app
+# The Kela integration, installed into Home Assistant's config folder at start-up (run.sh).
+COPY integration/ /integration/
 COPY run.sh /run.sh
 RUN chmod 0755 /run.sh
 CMD ["/run.sh"]

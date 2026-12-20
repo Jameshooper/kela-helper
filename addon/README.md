@@ -20,7 +20,7 @@ Data: everything personal in the add-on's `/data` is encrypted (see below). That
 - Photos being read are decrypted only into memory (`/dev/shm`) and removed when the read ends.
 
 ## Kela in the sidebar and on the iPhone home screen
-Install the **Kela helper** integration from this repository (`custom_components/kela`, see the main README). It adds a "Kela" sidebar page that opens these pages inside Home Assistant, and a home-screen icon via `/kela_static/app.html`. Then turn off **Show in sidebar** on this add-on's Info tab so only one Kela entry remains.
+The add-on installs the **Kela helper** integration (`custom_components/kela`) into Home Assistant's config folder when it starts, and updates it when a newer version comes with the add-on; the Home page then asks you to restart Home Assistant and, the first time, to add **Kela helper** under Settings, Devices & services. The option **install_integration** turns this off (see the main README). The integration adds a "Kela" sidebar page that opens these pages inside Home Assistant, and a home-screen icon via `/kela_static/app.html`. Then turn off **Show in sidebar** on this add-on's Info tab so only one Kela entry remains.
 Kela's rules are in code (`travel.py`, `checklist.py`). `kelahelper/data/playbooks/*.yaml` hold the source pages and a `last_checked` date, and the app warns when that is more than 90 days old. When Kela changes a rule, change the code and update `last_checked` in the same commit.
 Filled forms (every form, not only SV 4) are deleted after 24 hours. Open them in Adobe Acrobat Reader, because iOS Safari and Files previews may show the fields blank.
 
@@ -32,6 +32,7 @@ Filled forms (every form, not only SV 4) are deleted after 24 hours. Open them i
 - **Connect Claude**: "Connect Claude" makes a token. Add `<app address>/mcp` as an MCP server with that token as a Bearer token. Claude can find forms, check travel rules, list profile names and prepare a form, but never sees personal details and never submits anything. Reaching it from claude.ai away from home needs a public https address (for example Tailscale Funnel), which is your own setup.
 
 ## Security notes (0.4.0)
+- Since 0.4.2 the add-on maps Home Assistant's config folder, only to install the integration. That step runs as root before the web app starts; the web app runs as its own user and cannot change anything in the config folder, but it can read the files there that are readable by everyone (for example `secrets.yaml` on most systems). Turning off **install_integration** stops the install, not the mapping.
 - Every form carries a per-session token and pages refuse to be framed by other sites; the session cookie is named for this add-on and scoped to its own ingress path.
 - The PIN is checked by unwrapping the data key (scrypt, 2^17), and tries are counted before the check, so parallel requests get no extra guesses. A PIN from 0.3 still works; the app asks you to change it to 10 digits.
 - The container runs the app as an unprivileged user, installs Python packages only from `requirements.lock` with their hashes, and starts from a base image pinned by digest. Uploaded files are read with memory, CPU and page limits.

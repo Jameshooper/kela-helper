@@ -8,9 +8,11 @@ the iPhone home screen, the same way the Koti app does.
 
 1. Install the add-on first and start it: Settings, Add-ons, Add-on store, menu (⋮), Repositories, add
    `https://github.com/jameshooper/kela-helper`, then install "Kela Helper" (more in `addon/README.md`).
-2. Install the integration, in one of two ways:
-   - **HACS:** HACS, menu, Custom repositories, add this repository as an *Integration*, then download "Kela helper".
-   - **By hand:** copy `custom_components/kela` into `/config/custom_components/` (Samba or SSH add-on).
+2. The add-on installs the integration (`custom_components/kela`) into Home Assistant's config folder when it starts,
+   and updates it whenever a newer add-on carries a newer version. Kela helper's Home page then says to restart
+   Home Assistant. To manage the integration yourself instead (HACS, or copying `custom_components/kela` into
+   `/config/custom_components/`), turn off **install_integration** on the add-on's Configuration tab. The add-on never
+   replaces an equal or newer copy, a folder that is not this integration, or a link.
 3. Restart Home Assistant, then Settings, Devices & services, Add integration, **Kela helper**. The add-on is
    found for you (its slug ends in `kela_helper`: `local_kela_helper` for a copy in `/addons`, a short code then
    `_kela_helper` for one from the store). If you change add-on, set it again under the integration's Configure.
@@ -28,4 +30,5 @@ Kela helper's own PIN still guards the pages: it is what unlocks the encrypted d
 - Rebuild the add-on folder after changing `kelahelper/`: `bash addon/build.sh dist/kela_helper`. `dist/kela_helper` is what
   the add-on store installs, and a test fails when it is out of date. The add-on's settings live in `addon/addon-config.yaml`
   (not `config.yaml`, so the store sees only one add-on).
-- Bump `custom_components/kela/manifest.json`'s version with each change to the integration, so phones load the new script.
+- Bump `custom_components/kela/manifest.json`'s version with each change to the integration, so phones load the new script
+  and the add-on knows to update the installed copy. Rebuild `dist/kela_helper` too: it carries the integration.
