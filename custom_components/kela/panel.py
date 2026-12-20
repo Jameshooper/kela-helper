@@ -1,9 +1,8 @@
 """The Kela page in the Home Assistant sidebar.
 
-Built the same way as the Koti page: a front-end panel that runs inside Home Assistant's own
-page with the normal login. It is handed only the add-on's slug, and asks the Supervisor for
-that add-on's ingress page, the way Home Assistant opens an add-on's page itself. Ingress needs
-an admin, so the page is for admins only. On a phone, open /kela_static/app.html and use Share,
+It is Home Assistant's own add-on view (the one behind the add-on's Open Web UI), given only
+the add-on's slug, so Home Assistant itself opens the add-on's ingress page. Ingress needs an
+admin, so the page is for admins only. On a phone, open /kela_static/app.html and use Share,
 Add to Home Screen.
 """
 
@@ -17,7 +16,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.loader import async_get_integration
 
-from .const import COMPONENT, CONF_ADDON, DEFAULT_ADDON, DOMAIN, PANEL_ICON, PANEL_PATH, PANEL_TITLE, SLUG_RE, STATIC_URL
+from .const import CONF_ADDON, DEFAULT_ADDON, DOMAIN, PANEL_ICON, PANEL_PATH, PANEL_TITLE, SLUG_RE, STATIC_URL
 
 WWW = Path(__file__).parent / "www"
 _STATIC_DONE = f"{DOMAIN}_static_path"
@@ -40,17 +39,16 @@ async def async_register_panel(hass: HomeAssistant, entry: ConfigEntry) -> None:
     async_remove_panel(hass)
     if not _available(hass):
         return
-    from homeassistant.components import frontend, panel_custom
+    from homeassistant.components import frontend
 
     if not hass.data.get(_STATIC_DONE):
         await hass.http.async_register_static_paths([StaticPathConfig(STATIC_URL, str(WWW), False)])
         hass.data[_STATIC_DONE] = True
     version = (await async_get_integration(hass, DOMAIN)).version
-    await panel_custom.async_register_panel(
+    frontend.async_register_built_in_panel(
         hass,
-        webcomponent_name=COMPONENT,
+        "app",
         frontend_url_path=PANEL_PATH,
-        module_url=f"{STATIC_URL}/kela-panel.js?v={version}",
         sidebar_title=PANEL_TITLE,
         sidebar_icon=PANEL_ICON,
         require_admin=True,

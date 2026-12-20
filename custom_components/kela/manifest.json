@@ -1,8 +1,14 @@
 {
   "domain": "kela",
   "name": "Kela helper",
-  "after_dependencies": ["frontend", "http", "panel_custom", "hassio"],
-  "codeowners": ["@jameshooper"],
+  "after_dependencies": [
+    "frontend",
+    "http",
+    "hassio"
+  ],
+  "codeowners": [
+    "@jameshooper"
+  ],
   "config_flow": true,
   "documentation": "https://github.com/jameshooper/kelahelper",
   "integration_type": "service",
@@ -10,5 +16,5 @@
   "issue_tracker": "https://github.com/jameshooper/kelahelper/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

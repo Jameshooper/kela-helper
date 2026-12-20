@@ -16,12 +16,13 @@ async def setup(hass, entry):
     await hass.async_block_till_done()
 
 
-async def test_panel_registered_admin_only(hass, entry, frontend):
+async def test_panel_is_home_assistants_own_addon_view_admin_only(hass, entry, frontend):
+    # The same view as the add-on's Open Web UI, at /kela: Home Assistant handles ingress itself.
     add, _, add_js, _ = frontend
     await setup(hass, entry)
-    kw = add.await_args.kwargs
-    assert kw["frontend_url_path"] == "kela" and kw["webcomponent_name"] == "kela-panel"
-    assert kw["module_url"].startswith("/kela_static/kela-panel.js?v=") and kw["require_admin"] is True
+    assert add.call_args.args[1] == "app"
+    kw = add.call_args.kwargs
+    assert kw["frontend_url_path"] == "kela" and kw["require_admin"] is True
     assert kw["config"] == {"addon": "local_kela_helper"} and kw["sidebar_icon"] == "mdi:file-document-edit"
     assert kw["sidebar_title"] == "Kela"
     assert add_js.call_args.args[1].startswith("/kela_static/app-launch.js?v=")
@@ -31,10 +32,10 @@ async def test_options_choose_another_addon_and_bad_slugs_fall_back(hass, entry,
     add, *_ = frontend
     hass.config_entries.async_update_entry(entry, options={CONF_ADDON: "abc123_kela_helper"})
     await setup(hass, entry)
-    assert add.await_args.kwargs["config"] == {"addon": "abc123_kela_helper"}
+    assert add.call_args.kwargs["config"] == {"addon": "abc123_kela_helper"}
     hass.config_entries.async_update_entry(entry, options={CONF_ADDON: "x;y"})
     await hass.async_block_till_done()
-    assert add.await_args.kwargs["config"] == {"addon": "local_kela_helper"}
+    assert add.call_args.kwargs["config"] == {"addon": "local_kela_helper"}
 
 
 async def test_unload_removes_panel_and_launcher(hass, entry, frontend):
@@ -50,14 +51,8 @@ async def test_no_panel_without_front_end(hass, entry):
     await setup(hass, entry)  # bare Home Assistant: nothing to register, nothing breaks
 
 
-def test_script_only_asks_supervisor_for_the_addon():
-    js = (WWW / "kela-panel.js").read_text(encoding="utf-8")
-    assert set(re.findall(r'type:\s*"([a-z_/]+)"', js)) == {"supervisor/api"}
-    endpoints = set(re.findall(r'sup\(\s*[`"]([^`"]+)[`"]', js))
-    assert endpoints == {"/addons/${slug}/info", "/ingress/session", "/ingress/validate_session"}
-    assert "SameSite=Strict" in js and ";Secure" in js and "path=/api/hassio_ingress/" in js
-    assert 'startsWith("/api/hassio_ingress/")' in js and "is_admin" in js
-    assert "setInterval" in js and "60000" in js and "clearInterval" in js
+def test_no_frame_script_of_our_own():
+    assert not (WWW / "kela-panel.js").exists()
 
 
 def test_launch_script_uses_kela_marker_and_page():
