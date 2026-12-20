@@ -45,11 +45,11 @@ def test_build_assembles_self_contained_addon_folder(tmp_path: Path):
     assert not names & {"tests", ".venv", "__pycache__", "profile.json", "pin.json"}
 
 
-def test_version_040_ships_cryptography_and_tzdata():
+def test_version_041_ships_cryptography_and_tzdata():
     import tomllib
-    assert config()["version"] == "0.4.0"
+    assert config()["version"] == "0.4.1"
     project = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]
-    assert {"cryptography", "tzdata"} <= set(project["dependencies"]) and project["version"] == "0.4.0"
+    assert {"cryptography", "tzdata"} <= set(project["dependencies"]) and project["version"] == "0.4.1"
 
 
 def test_image_is_pinned_hashed_and_runs_unprivileged():

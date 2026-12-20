@@ -8,7 +8,7 @@ from datetime import date, datetime
 import pytest
 from reportlab.pdfgen import canvas
 
-from conftest import PIN, app_store, kela, make_client, sealer_for
+from conftest import PIN, app_store, filled_download, kela, make_client, sealer_for
 
 NEW_PIN = "9753108642"
 
@@ -246,7 +246,7 @@ def test_repeated_id_box_is_filled_and_claim_details_are_not_carried_over(tmp_pa
     ], "2026-12-19T10:00:00")
     r = client.post("forms/Y77/fill", data={"lang": "fi", "use_previous": "on"})
     out = tmp_path / "o.pdf"
-    out.write_bytes(client.get(r.headers["Location"].replace("../..", "")).data)
+    out.write_bytes(filled_download(client, r))
     values = {k: v.get("/V") for k, v in PdfReader(out).get_fields().items()}
     assert values["TX 1"] == values["TX 1copy"] == "010190-123A"
     assert values["TX 4"] == "Oma auto"

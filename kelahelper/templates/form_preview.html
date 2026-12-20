@@ -6,23 +6,39 @@
 {% if error %}<p class="error">{{ error }}</p>
 <a class="btn" href="{{ root }}forms">Back to search</a>
 {% else %}
+{% if problem %}<p class="warn" role="alert">{{ problem }}</p>{% endif %}
 <p class="muted">Language: {{ 'English' if lang == 'en' else 'Suomi' }}
-{% if entry.has_en %}· <a href="?lang={{ 'fi' if lang == 'en' else 'en' }}">{{ 'Suomeksi' if lang == 'en' else 'In English' }}</a>{% endif %}</p>
+{% if entry.has_en %}· <a href="{{ root }}forms/{{ entry.code }}?profile={{ active }}&amp;lang={{ 'fi' if lang == 'en' else 'en' }}">{{ 'Suomeksi' if lang == 'en' else 'In English' }}</a>{% endif %}</p>
+<form method="get" action="{{ root }}forms/{{ entry.code }}" class="card">
+  <label for="fill-for">Fill in for</label>
+  <input type="hidden" name="lang" value="{{ lang }}">
+  <select id="fill-for" name="profile" data-autosubmit>{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+  <noscript><button class="btn">Show</button></noscript>
+</form>
 <p>Check these guesses before filling. Anything not listed is left blank for you.</p>
 <ul class="list">
   {% for r in rows %}
   <li><div class="row">
     {% if r.has_value %}<span class="ok">{{ icon("check") }}</span><span>{{ r.label }}<br><span class="ok">will fill</span></span>
-    {% else %}<span class="muted">{{ icon("profile") }}</span><span>{{ r.label }}<br><span class="muted">empty in profile, <a href="{{ root }}profile">add it on the Profile page</a></span></span>{% endif %}
+    {% else %}<span class="muted">{{ icon("profile") }}</span><span>{{ r.label }}<br><span class="muted">empty in this profile, <a href="{{ root }}profile">add it on the Profile page</a></span></span>{% endif %}
   </div></li>
   {% else %}<li><div class="row muted">No personal-detail fields recognised on this form.</div></li>
   {% endfor %}
 </ul>
+{% if details %}
+<section class="card">
+  <p class="group-title">Details for {{ who }}</p>
+  <p class="muted">Fill in or correct anything here. New details are saved to {{ who }}'s profile when you fill the form.</p>
+  {% for attr, label, value in details %}
+  <label for="p_{{ attr }}">{{ label }}</label><input type="text" id="p_{{ attr }}" name="p_{{ attr }}" value="{{ value }}" form="fill" autocomplete="off">
+  {% endfor %}
+</section>
+{% endif %}
 <p class="muted">{{ other }} other field(s) are left for you to fill in.</p>
 <p><a href="{{ root }}scan?form={{ entry.code }}&amp;lang={{ lang }}">Upload a filled copy of this form</a></p>
 {% if previous %}
 <div class="note"><label class="check"><input type="checkbox" name="use_previous" form="fill" checked> Also using your {{ previous.code }} of {{ previous.date | nicedate if previous.date else "an unknown date" }} ({{ previous.answers }} answer{{ "s" if previous.answers != 1 }}, {{ previous.ticks }} tick{{ "s" if previous.ticks != 1 }}; dates and sums are left blank)</label></div>
 {% endif %}
-<form method="post" action="{{ entry.code }}/fill" id="fill"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="lang" value="{{ lang }}"><button class="btn btn-primary">Fill and download</button></form>
+<form method="post" action="{{ root }}forms/{{ entry.code }}/fill" id="fill"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="profile" value="{{ active }}"><button class="btn btn-primary">Fill in and save</button></form>
 {% endif %}
 {% endblock %}

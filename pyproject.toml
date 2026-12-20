@@ -1,6 +1,6 @@
 [project]
 name = "kelahelper"
-version = "0.4.0"
+version = "0.4.1"
 requires-python = ">=3.11"
 dependencies = ["flask", "pypdf", "pyyaml", "pdfminer.six", "opencv-python-headless", "numpy", "cryptography", "tzdata"]
 

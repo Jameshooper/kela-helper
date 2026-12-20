@@ -57,6 +57,9 @@ MIGRATE_FIRST_MSG = "Open Kela helper once with your PIN after the update, then 
 FILLED_MAX_AGE = 24 * 3600  # filled forms hold personal data: delete after a day
 MAX_KM = 5000
 BAD_PDF = (PyPdfError, PSException)  # a broken or truncated PDF, as pypdf or pdfminer reports it
+PROFILE_LABELS = {"last_name": "Last name", "first_name": "First name", "personal_id": "Personal identity code",
+                  "phone": "Phone", "email": "E-mail", "iban": "Bank account (IBAN)", "address": "Address"}
+FILLED_RE = re.compile(r"[A-Z]{1,5}\d{1,4}-[0-9a-f]{32}\.pdf")
 MODES = ("taxi", "own_car", "public")
 PROVIDERS = ("public", "private")
 
@@ -136,6 +139,15 @@ def create_app(
     def active_id() -> str:
         pid = session.get("profile")
         return pid if profiles.has(pid) else profiles.default_id()
+
+    def chosen_profile(raw: str | None) -> str:
+        """The person a form is filled for: the one picked on the page, remembered as the current person."""
+        if raw is None:
+            return active_id()
+        if not profiles.has(raw):
+            abort(400)
+        session["profile"] = raw
+        return raw
 
     tracker = Tracker(data_dir / "tracker.db", current_sealer)
     playbook = load_playbook(Path(playbooks_dir) / "travel_taxi.yaml")
@@ -462,12 +474,16 @@ def create_app(
                     raise
         return blank
 
-    def prepare_sv4() -> tuple[str, list[str]]:
+    def prepare_sv4(pid: str) -> tuple[str, list[str]]:
         name = f"SV4-{uuid.uuid4().hex}.pdf"
         for attempt in (1, 2):
             blank = get_blank()
             try:
-                return name, fill_sealed(blank, with_copies(SV4_MAPPING, blank), profiles.load(active_id()), name)
+                prof = profiles.load(pid)
+                mapping = with_copies(SV4_MAPPING, blank)
+                unfilled = fill_sealed(blank, mapping, prof, name)
+                record_filled(pid, "SV4", "en", blank, mapping, prof, None)
+                return name, unfilled
             except BAD_PDF:
                 blank.unlink(missing_ok=True)  # corrupt cache: download again once
                 if attempt == 2:
@@ -476,18 +492,22 @@ def create_app(
 
     @app.route("/travel", methods=["GET", "POST"])
     def travel():
+        def page(error=None, status=200):
+            return render_template("travel.html", error=error, profiles=profiles.list(), active=active_id()), status
+
         if request.method == "GET":
-            return render_template("travel.html", error=None)
+            return page()
         f = request.form
+        pid = chosen_profile(f.get("profile"))
         mode, provider = f.get("mode", "own_car"), f.get("provider", "public")
         try:
             km = float(f.get("one_way_km", "") or 0)  # a Kela taxi needs no distance
         except ValueError:
             km = float("nan")
         if mode not in MODES or provider not in PROVIDERS:
-            return render_template("travel.html", error="Please choose how you travel and where the treatment is."), 400
+            return page("Please choose how you travel and where the treatment is.", 400)
         if not math.isfinite(km) or km < 0 or km > MAX_KM or (mode == "own_car" and km == 0):
-            return render_template("travel.html", error=f"Please enter the one-way distance in km (more than 0, at most {MAX_KM})."), 400
+            return page(f"Please enter the one-way distance in km (more than 0, at most {MAX_KM}).", 400)
         answers = TripAnswers(
             mode=mode,
             provider=provider,
@@ -504,7 +524,7 @@ def create_app(
         warning = None
         if advice.route in ("claim_omakela", "claim_form_sv4"):
             try:
-                download_name, unfilled = prepare_sv4()
+                download_name, unfilled = prepare_sv4(pid)
                 forms = ["SV 4"]
             except (ValueError, OSError, *BAD_PDF) as exc:
                 LOG.warning("SV 4 could not be prepared: %s", type(exc).__name__)
@@ -515,6 +535,7 @@ def create_app(
             advice=advice,
             steps=build_checklist(advice, unfilled, forms, SV4_LABELS),
             download_name=download_name,
+            who=dict(profiles.list()).get(pid, ""),
             warning=warning,
             playbook=playbook,
             stale=is_stale(playbook, today()),
@@ -565,6 +586,69 @@ def create_app(
         blank = cached_blank(entry, lang)
         return entry, lang, blank, guess_fields(blank)
 
+    def needed_attrs(guesses) -> list[str]:
+        """The profile details this form uses, as fields a person can type (a name is last and first name)."""
+        out: list[str] = []
+        for g in guesses:
+            for attr in (("last_name", "first_name") if g.attr == "kela_name" else (g.attr,)):
+                if attr in PROFILE_LABELS and attr not in out:
+                    out.append(attr)
+        return out
+
+    def posted_details(attrs: list[str], prof: Profile) -> tuple[Profile, list[str], list[str]]:
+        """The profile with what was typed on the form page: (new profile, changed attrs, refused labels)."""
+        new = Profile(**{k: getattr(prof, k) for k in Profile.__dataclass_fields__})
+        changed, bad = [], []
+        for attr in attrs:
+            raw = request.form.get(f"p_{attr}")
+            if raw is None:
+                continue
+            value = raw.strip()[:200]
+            if value == getattr(prof, attr):
+                continue
+            check = SCAN_VALID.get(attr, lambda v: len(v) <= 100)
+            if value and not check(value):
+                bad.append(PROFILE_LABELS[attr])
+                continue
+            setattr(new, attr, value)
+            changed.append(attr)
+        return new, changed, bad
+
+    def record_filled(pid: str, code: str, lang: str, blank: Path, mapping: dict, prof: Profile, extra) -> int:
+        """Keep a filled form as one of this person's applications, as the app filled it."""
+        fields = []
+        for w in form_widgets(blank):
+            if w.kind == "check":
+                on = (extra or {}).get(w.name) == w.on_value
+                fields.append(Field(f"{w.name}|{w.on_value}", w.label, "check", w.page, "on" if on else ""))
+            else:
+                value = getattr(prof, mapping[w.name], "") if w.name in mapping else ""
+                fields.append(Field(w.name, w.label, "text", w.page, value or (extra or {}).get(w.name, "")))
+        return store.add(pid, code, "", lang, today().isoformat(), fields, now().isoformat(timespec="seconds"))
+
+    def preview_page(entry, lang, blank, guesses, pid, problem=None, status=200):
+        prof = profiles.load(pid)
+        if request.method == "POST":  # show what was typed again, so nothing is lost
+            for attr in needed_attrs(guesses):
+                if request.form.get(f"p_{attr}") is not None:
+                    setattr(prof, attr, request.form.get(f"p_{attr}", "").strip()[:200])
+        rows = [
+            {"label": g.label or g.field, "attr": g.attr, "has_value": bool(g.attr and getattr(prof, g.attr, ""))}
+            for g in guesses if g.attr
+        ]
+        other = len(guesses) - len(rows)
+        prev = store.latest_for(pid, entry.code)
+        previous = None
+        if prev:
+            carried = previous_answers(entry.code, blank, pid)
+            previous = {"code": display_code(prev.form_code), "date": prev.form_date,
+                        "answers": sum(1 for v in carried.values() if not v.startswith("/")),
+                        "ticks": sum(1 for v in carried.values() if v.startswith("/"))}
+        details = [(a, PROFILE_LABELS[a], getattr(prof, a)) for a in needed_attrs(guesses)]
+        return render_template("form_preview.html", entry=entry, lang=lang, error=None, problem=problem, rows=rows, other=other,
+                               previous=previous, profiles=profiles.list(), active=pid, details=details,
+                               who=dict(profiles.list()).get(pid, "")), status
+
     @app.get("/forms/<code>")
     def form_preview(code: str):
         lang = lang_arg(request.args.get("lang"))
@@ -574,22 +658,7 @@ def create_app(
         except (ValueError, OSError, *BAD_PDF) as exc:
             LOG.warning("form %s could not be read: %s", entry.code, type(exc).__name__)
             return render_template("form_preview.html", entry=entry, lang=lang, error="Could not download or read the form from kela.fi.", rows=[]), 502
-        prof = profiles.load(active_id())
-        rows = [
-            {"label": g.label or g.field, "attr": g.attr, "has_value": bool(g.attr and getattr(prof, g.attr, ""))}
-            for g in guesses if g.attr
-        ]
-        other = len(guesses) - len(rows)
-        prev = store.latest_for(active_id(), entry.code)
-        previous = None
-        if prev:
-            carried = previous_answers(entry.code, blank)
-            previous = {"code": display_code(prev.form_code), "date": prev.form_date,
-                        "answers": sum(1 for v in carried.values() if not v.startswith("/")),
-                        "ticks": sum(1 for v in carried.values() if v.startswith("/"))}
-        who = dict(profiles.list()).get(active_id(), "")
-        return render_template("form_preview.html", entry=entry, lang=lang, error=None, rows=rows, other=other,
-                               previous=previous, who=who, profiles=profiles.list(), active=active_id())
+        return preview_page(entry, lang, blank, guesses, chosen_profile(request.args.get("profile")))
 
     def carried_over(f: Field) -> bool:
         """Answers worth reusing on a new copy: not guesses, not dates, sums or signatures of that one claim."""
@@ -597,9 +666,9 @@ def create_app(
             return False
         return not re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{2,4}", f.value.strip())
 
-    def previous_answers(code: str, blank: Path) -> dict[str, str]:
+    def previous_answers(code: str, blank: Path, pid: str) -> dict[str, str]:
         """Answers from this person's latest saved copy of the form, by field name of the current blank."""
-        prev = store.latest_for(active_id(), code)
+        prev = store.latest_for(pid, code)
         if not prev:
             return {}
         names = {w.name for w in form_widgets(blank)}
@@ -618,16 +687,28 @@ def create_app(
     @app.post("/forms/<code>/fill")
     def form_fill(code: str):
         lang = lang_arg(request.form.get("lang"))
+        pid = chosen_profile(request.form.get("profile"))
         try:
             entry, lang, blank, guesses = form_context(code, lang)
+        except (ValueError, OSError, *BAD_PDF) as exc:
+            LOG.warning("form %s could not be read: %s", code, type(exc).__name__)
+            return render_template("form_preview.html", entry=entry_for(code), lang=lang, error="Could not fill the form.", rows=[]), 502
+        prof, changed, bad = posted_details(needed_attrs(guesses), profiles.load(pid))
+        if bad:
+            return preview_page(entry, lang, blank, guesses, pid, status=400,
+                                problem="Please check: " + ", ".join(bad) + ". Nothing was saved or filled.")
+        if changed:  # new or corrected details belong to the person, for every later form
+            profiles.save(pid, prof)
+        try:
             name = f"{entry.code}-{uuid.uuid4().hex}.pdf"
             mapping = with_copies({g.field: g.attr for g in guesses if g.attr}, blank)
-            extra = previous_answers(entry.code, blank) if request.form.get("use_previous") == "on" else None
-            fill_sealed(blank, mapping, profiles.load(active_id()), name, extra=extra)
+            extra = previous_answers(entry.code, blank, pid) if request.form.get("use_previous") == "on" else None
+            fill_sealed(blank, mapping, prof, name, extra=extra)
+            app_id = record_filled(pid, entry.code, lang, blank, mapping, prof, extra)
         except (ValueError, OSError, *BAD_PDF) as exc:
             LOG.warning("form %s could not be filled: %s", code, type(exc).__name__)
-            return render_template("form_preview.html", entry=entry_for(code), lang=lang, error="Could not fill the form.", rows=[]), 502
-        return redirect(f"../../download/{name}")
+            return render_template("form_preview.html", entry=entry, lang=lang, error="Could not fill the form.", rows=[]), 502
+        return redirect(f"../../applications/{app_id}?filled={name}&profile={'1' if changed else '0'}")
 
     SCAN_ATTRS = ("personal_id", "phone", "email", "iban", "address")
     SCAN_LABELS = {"personal_id": "Personal identity code", "phone": "Phone", "email": "E-mail",
@@ -678,14 +759,16 @@ def create_app(
         job_id = jobs.start(active_id(), uploads, keep=request.form.get("keep") == "on", form_hint=hint)
         return redirect(f"scan/job/{job_id}")
 
-    def application_page(mode, app_data, person, notes, candidates, action, status=200, saved=False):
+    def application_page(mode, app_data, person, notes, candidates, action, status=200, saved=False, filled=None,
+                         profile_updated=False):
         entry = form_index.get(app_data["form_code"] or "")
         groups: dict[int, list] = {}
         for i, f in enumerate(app_data["fields"]):
             groups.setdefault(f.page, []).append((i, f))
         return render_template("application.html", mode=mode, a=app_data, entry=entry, person=person,
                                profiles=profiles.list(), notes=notes, candidates=candidates, action=action,
-                               groups=sorted(groups.items()), display_code=display_code, saved=saved), status
+                               groups=sorted(groups.items()), display_code=display_code, saved=saved, filled=filled,
+                               profile_updated=profile_updated), status
 
     @app.get("/scan/job/<job_id>")
     def scan_job(job_id: str):
@@ -765,8 +848,11 @@ def create_app(
             person, code, form_date = posted_head()
             store.update(app_id, profile_id=person, form_code=code, form_date=form_date, values=posted_values(a.fields))
             return redirect(f"{app_id}?saved=1")
+        filled = request.args.get("filled", "")
+        filled = filled if FILLED_RE.fullmatch(filled) and (filled_dir / filled).is_file() else None
         return application_page("stored", stored_data(a), a.profile_id, [], [], f"{app_id}",
-                                saved=request.args.get("saved"))
+                                saved=request.args.get("saved"), filled=filled,
+                                profile_updated=request.args.get("profile") == "1")
 
     @app.post("/applications/<int:app_id>/delete")
     def application_delete(app_id: int):
@@ -912,7 +998,7 @@ def create_app(
 
     @app.get("/download/<path:name>")
     def download(name: str):
-        if not re.fullmatch(r"[A-Z]{1,5}\d{1,4}-[0-9a-f]{32}\.pdf", name):
+        if not FILLED_RE.fullmatch(name):
             abort(404)
         path = filled_dir / name
         if not path.is_file():
