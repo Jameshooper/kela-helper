@@ -1,8 +1,10 @@
 # Kela Helper add-on
 
-1. `bash addon/build.sh /tmp/kela_helper`
-2. Copy `/tmp/kela_helper` to `/addons/kela_helper` on the Home Assistant server (Samba or SSH add-on).
-3. Settings, Add-ons, Add-on store, menu, Check for updates; open "Kela Helper" under Local add-ons; Install; Start.
+1. Settings, Add-ons, Add-on store, menu (⋮), Repositories: add `https://github.com/jameshooper/kela-helper`.
+2. Find "Kela Helper" in the store (under this repository's name), Install, then Start. Home Assistant builds it on the server, which takes a few minutes the first time.
+3. Updates appear in Settings like any other add-on's.
+
+   By hand instead: `bash addon/build.sh /tmp/kela_helper`, copy it to `/addons/kela_helper` (Samba or SSH add-on), then Check for updates and install it from Local add-ons. Don't keep both: the store copy and the local copy are separate add-ons, each with its own data.
 4. Open "Kela" in the sidebar. The first time, choose a PIN (at least 6 digits).
 5. Optional direct link (for example over Tailscale): in the add-on's Network section set a host port for 8099/tcp, open `http://<tailscale-name>:<port>` on the iPhone, then Share, Add to Home Screen.
 
