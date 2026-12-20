@@ -18,10 +18,11 @@ LABELS = [
 
 def _page(c, fields: bool, filled: dict | None, page_no: int = 1):
     c.setFont("Helvetica-Bold", 14)
-    c.drawString(50, 800, f"XY 1  01.24   Sivu {page_no}")
+    c.drawString(50, 800, f"XY 1  01.24   Sivu {page_no}" if page_no == 1 else f"Sivu {page_no}")
     c.setFont("Helvetica", 10)
     y = 770
-    for i, text in enumerate(LABELS):
+    labels = LABELS if page_no == 1 else [f"Liite {page_no}: {t[::-1]}" for t in reversed(LABELS)]
+    for i, text in enumerate(labels):
         c.drawString(60 + (i % 3) * 7, y, text * (1 if i % 2 else 2))
         y -= 18
     c.drawString(50, 560, "Henkilötunnus")
@@ -34,9 +35,14 @@ def _page(c, fields: bool, filled: dict | None, page_no: int = 1):
     c.drawString(320, 483, "Haen jatkoa")
     c.drawString(50, 440, "Päiväys")
     c.rect(50, 410, 120, 24)
-    for k in range(12):
-        c.line(50, 380 - k * 22, 545, 380 - k * 22)
-        c.drawString(55, 384 - k * 22, f"Rivi {k + 1}: selvitys {'x' * (k % 5 + 3)} {k * 7}")
+    if page_no == 1:
+        for k in range(12):
+            c.line(50, 380 - k * 22, 545, 380 - k * 22)
+            c.drawString(55, 384 - k * 22, f"Rivi {k + 1}: selvitys {'x' * (k % 5 + 3)} {k * 7}")
+    else:
+        for k in range(8):
+            c.rect(60 + (k % 4) * 120, 120 + (k // 4) * 120, 100, 90)
+            c.drawString(65 + (k % 4) * 120, 215 + (k // 4) * 120, f"Taulukko {page_no}.{k}")
     if fields:
         f = c.acroForm
         f.textfield(name=f"TX {page_no}01", x=50, y=530, width=200, height=24, borderWidth=0)

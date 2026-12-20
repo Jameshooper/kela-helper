@@ -169,7 +169,8 @@ def test_fill_uses_previous_answers_when_ticked(tmp_path):
     save_id(client)
     _store_previous(tmp_path)
     v = _filled(client, tmp_path, use_previous="on")
-    assert v["TX 103"] == "3.3.2026" and v["CB 101"] == "/Yes" and v.get("CB 102") in (None, "/Off")
+    assert v["CB 101"] == "/Yes" and v.get("CB 102") in (None, "/Off")
+    assert not v.get("TX 103")  # the old signature date is not carried into a new form
     assert v["TX 101"] == "010190-123A"  # the profile wins over the old answer
 
 
@@ -186,3 +187,18 @@ def test_previous_of_other_person_not_used(tmp_path):
     assert "Also using" not in client.get("forms/SV4").get_data(as_text=True)
     v = _filled(client, tmp_path, use_previous="on")
     assert not v.get("TX 103")
+
+
+def test_previous_skips_dates_signatures_and_unsure_values(tmp_path):
+    from kelahelper.applications import ApplicationStore, Field
+    client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
+    d = tmp_path / "data"
+    ApplicationStore(d / "applications.db", d / "originals").add("me", "SV4", "", "fi", "", [
+        Field("TX 101", "Henkilötunnus", "text", 1, "13105?-3O8T", True),
+        Field("TX 102", "Sukunimi ja etunimet", "text", 1, "Virtanen Anna"),
+        Field("TX 103", "Päiväys", "text", 1, "3.3.2026"),
+        Field("CB 101|/Yes", "Haen ensimmäistä kertaa", "check", 1, "on", True),
+    ], "2026-12-19T10:00:00")
+    v = _filled(client, tmp_path, use_previous="on")
+    assert v["TX 102"] == "Virtanen Anna"
+    assert not v.get("TX 101") and not v.get("TX 103") and v.get("CB 101") in (None, "/Off")

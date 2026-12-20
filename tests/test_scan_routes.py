@@ -213,3 +213,24 @@ def test_unknown_job_404(tmp_path):
     client, _ = client_with(tmp_path)
     assert client.get("scan/job/" + "0" * 32).status_code == 404
     assert client.post("scan/job/" + "0" * 32 + "/save", data={}).status_code == 404
+
+
+def test_old_jobs_are_cleaned_when_the_app_starts(tmp_path):
+    import json
+    import time
+    client, _ = client_with(tmp_path)
+    url = job_url(upload(client))
+    meta = tmp_path / "data" / "jobs" / url.rsplit("/", 1)[1] / "job.json"
+    data = json.loads(meta.read_text())
+    data["created"] = time.time() - 90000
+    meta.write_text(json.dumps(data))
+    client_with(tmp_path)  # restart
+    assert not meta.parent.exists()
+
+
+def test_deleting_person_discards_their_pending_upload(tmp_path):
+    client, _ = client_with(tmp_path)
+    client.post("profiles/new", data={"label": "Anna"})
+    url = job_url(upload(client))
+    client.post("profiles/anna/delete")
+    assert client.get(url).status_code == 404

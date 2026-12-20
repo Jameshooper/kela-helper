@@ -12,7 +12,7 @@
     {% if a.form_version %}<p class="muted">Version {{ a.form_version }}</p>{% endif %}
     <label for="form_date">Date on the form</label>
     <input type="date" id="form_date" name="form_date" value="{{ a.form_date }}">
-    {% if not a.form_date %}<span class="badge">check this</span>{% endif %}
+    {% if not a.form_date or a.date_unsure %}<span class="badge">check this</span>{% endif %}
     <label for="profile">Person</label>
     <select id="profile" name="profile">{% for i, l in profiles %}<option value="{{ i }}" {% if i == person %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
     {% if a.originals %}<p>Original:{% for o in a.originals %} <a href="{{ a.id }}/original/{{ o }}">{{ o }}</a>{% endfor %}</p>{% endif %}

@@ -27,10 +27,12 @@ DPI = 200
 SCALE = DPI / 72
 CODE_RE = re.compile(r"\b([A-Z]{1,3}) ?-? ?(\d{1,3})(e?)\b(?:\s+(\d{2}\.\d{2})\b)?")
 DATE_RE = re.compile(r"(\d{1,2})\s*\.\s*(\d{1,2})\s*\.\s*(\d{4}|\d{2})\b")
-DATE_LABELS = ("paivays", "paivamaara", "date")
+SIGNATURE_DATE_LABELS = ("paikka ja aika", "paivays", "place and date", "date and place")
+DATE_LABELS = ("paivamaara", "date", "pvm")
 TICK_ON, UNSURE_LOW, UNSURE_HIGH = 0.12, 0.06, 0.20
 INK_MIN_SHARE, INK_MIN_PIXELS = 0.004, 25
 OCR_SURE = 60.0
+FIT_MIN = 0.6  # share of the blank's printed ink that must reappear in a lined-up photo
 
 
 @dataclass
@@ -42,6 +44,7 @@ class ReadResult:
     fields: list[Field] = field(default_factory=list)
     candidates: dict[str, str] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    date_unsure: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -145,6 +148,36 @@ def align(photo: np.ndarray, blank: np.ndarray) -> np.ndarray | None:
     return cv2.warpPerspective(photo, hom, (w, h), borderValue=255)
 
 
+def fit_score(aligned: np.ndarray, blank: np.ndarray) -> float:
+    """Share of the blank page's printed ink that is also inked in the lined-up photo (1.0 = perfect)."""
+    a = cv2.resize(aligned, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    b = cv2.resize(blank, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+    bi = _ink(b)
+    if not bi.any():
+        return 0.0
+    ai = cv2.dilate(_ink(a).astype(np.uint8), np.ones((3, 3), np.uint8), iterations=2) > 0
+    return float((bi & ai).sum() / bi.sum())
+
+
+def match_pages(photos: list[np.ndarray], blanks: list[np.ndarray]) -> dict[int, np.ndarray]:
+    """Blank page index -> the photo lined up on it, each photo used once, best fits first."""
+    tries = []
+    for j, ph in enumerate(photos):
+        for i, b in enumerate(blanks):
+            a = align(ph, b)
+            if a is not None:
+                score = fit_score(a, b)
+                if score >= FIT_MIN:
+                    tries.append((score, i, j, a))
+    out: dict[int, np.ndarray] = {}
+    used: set[int] = set()
+    for score, i, j, a in sorted(tries, key=lambda t: -t[0]):
+        if i not in out and j not in used:
+            out[i] = a
+            used.add(j)
+    return out
+
+
 def _ink(img: np.ndarray) -> np.ndarray:
     return cv2.adaptiveThreshold(img, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 31, 15) > 0
 
@@ -220,18 +253,22 @@ def _parse_date(value: str) -> str:
         return ""
 
 
-def _form_date(fields: list[Field]) -> str:
-    for f in fields:
-        if f.kind == "text" and any(k in _fold(f.label) for k in DATE_LABELS):
-            iso = _parse_date(f.value)
-            if iso:
-                return iso
-    return ""
+def form_date(fields: list[Field]) -> tuple[str, bool]:
+    """(ISO date, unsure): the last signature date on the form; any other date only as a guess."""
+    texts = [f for f in fields if f.kind == "text"]
+    for f in reversed(texts):
+        if any(k in _fold(f.label) for k in SIGNATURE_DATE_LABELS) and _parse_date(f.value):
+            return _parse_date(f.value), f.unsure
+    for f in texts:
+        if any(k in _fold(f.label) for k in DATE_LABELS) and _parse_date(f.value):
+            return _parse_date(f.value), True
+    return "", False
 
 
 def _finish(code, version, lang, fields, text, notes) -> ReadResult:
     joined = "\n".join(f.value for f in fields if f.kind == "text") + "\n" + text
-    return ReadResult(code, version, lang, _form_date(fields), fields, find_candidates(joined), notes)
+    iso, unsure = form_date(fields)
+    return ReadResult(code, version, lang, iso, fields, find_candidates(joined), notes, unsure)
 
 
 def _read_digital(pdf: Path, index: FormIndex, form_hint) -> ReadResult | None:
@@ -261,6 +298,30 @@ def _read_digital(pdf: Path, index: FormIndex, form_hint) -> ReadResult | None:
     return _finish(code, version, lang, fields, text, [])
 
 
+TURNS = (cv2.ROTATE_180, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_90_COUNTERCLOCKWISE)
+
+
+def _recognise(photos, index, ocr_text, try_harder: bool):
+    """(OCR text, code, version, rotation to apply) from the top of page 1, turning it if needed."""
+    if not photos:
+        return "", None, "", None
+    attempts = [(None, p[: max(1, p.shape[0] // 8)]) for p in photos]
+    if try_harder:
+        attempts += [(None, p[: max(1, p.shape[0] // 3)]) for p in photos]
+        first = photos[0]
+        for turn in TURNS:
+            r = cv2.rotate(first, turn)
+            attempts.append((turn, r[: max(1, r.shape[0] // 3)]))
+    head = ""
+    for turn, img in attempts:
+        text = ocr_text(img)
+        head = head or text
+        code, version = identify(text, index)
+        if code:
+            return text, code, version, turn
+    return head, None, "", None
+
+
 def read_application(files: list[Path], index: FormIndex,
                      blank_for: Callable[[str, str], Path],
                      ocr_text: Callable[[np.ndarray], str] = default_ocr_text,
@@ -274,9 +335,9 @@ def read_application(files: list[Path], index: FormIndex,
             return digital
 
     photos = load_pages(files)
-    top = photos[0][: max(1, photos[0].shape[0] // 8)] if photos else np.zeros((1, 1), np.uint8)
-    head = ocr_text(top)
-    found, version = identify(head, index)
+    head, found, version, turn = _recognise(photos, index, ocr_text, try_harder=not form_hint)
+    if turn is not None:
+        photos = [cv2.rotate(p, turn) for p in photos]
     lang = "en" if any(e for c, _, e in _codes(head, index) if c == found) else guess_language(head)
     notes: list[str] = []
     code = found
@@ -302,9 +363,10 @@ def read_application(files: list[Path], index: FormIndex,
         return fallback(f"Could not download the blank {display_code(code)} form to read the photo against")
 
     fields: list[Field] = []
+    lined_up = match_pages(photos, blank_pages)
     for i, b in enumerate(blank_pages):
         page_widgets = [w for w in widgets if w.page == i]
-        aligned = align(photos[i], b) if i < len(photos) else None
+        aligned = lined_up.get(i)
         if aligned is None:
             if page_widgets:
                 notes.append(f"Page {i + 1} could not be lined up")

@@ -97,3 +97,22 @@ def test_job_files_are_private(tmp_path):
     assert stat.S_IMODE(d.stat().st_mode) == 0o700
     for f in d.iterdir():
         assert stat.S_IMODE(f.stat().st_mode) == 0o600
+
+
+def test_stale_reading_job_reports_failed(tmp_path):
+    j = jobs(tmp_path, background=True, run=lambda files, hint: time.sleep(5) or result())
+    jid = j.start("me", [("a.jpg", JPG)], keep=False)
+    meta = tmp_path / "jobs" / jid / "job.json"
+    data = json.loads(meta.read_text())
+    data["created"] = time.time() - 700
+    meta.write_text(json.dumps(data))
+    job = j.get(jid)
+    assert job.status == "failed" and job.error
+
+
+def test_discard_for_profile(tmp_path):
+    j = jobs(tmp_path)
+    mine = j.start("me", [("a.jpg", JPG)], keep=False)
+    other = j.start("anna", [("a.jpg", JPG)], keep=False)
+    j.discard_for_profile("me")
+    assert j.get(mine) is None and j.get(other) is not None

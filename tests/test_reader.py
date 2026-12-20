@@ -6,6 +6,7 @@ import pytest
 from PIL import Image
 
 from formfixtures import blank_pdf, filled_pdf, photo, render
+from kelahelper.applications import Field
 from kelahelper.formindex import FormEntry, FormIndex
 from kelahelper.reader import (align, guess_language, identify, load_pages, read_application,
                                render_pdf, tick_state)
@@ -176,3 +177,53 @@ def test_real_tesseract_reads_printed_code(tmp_path):
     h = page.shape[0]
     text, conf = default_ocr_field(page[int(h - 554 * s):int(h - 530 * s), int(50 * s):int(250 * s)])
     assert text.replace(" ", "") == "131052-308T" and conf > 60
+
+
+def test_pages_out_of_order_are_matched_to_the_right_page(tmp_path):
+    blank, photos = setup(tmp_path, {"id": "131052-308T", "tick": True}, pages=2)
+    r = read_application(list(reversed(photos)), XY, blank_for(blank), ocr_text=NO_OCR_TEXT, ocr_field=fake_field,
+                         form_hint=("XY1", "fi"))
+    by = {f.name: f for f in r.fields}
+    assert by["TX 101"].value == "131052-308T" and by["CB 101|/Yes"].value == "on"
+    assert r.notes == []
+
+
+def test_wrong_page_is_not_lined_up(tmp_path):
+    blank = blank_pdf(tmp_path / "blank.pdf", 1)
+    flat = filled_pdf(tmp_path / "flat.pdf", {}, 2)
+    rd = tmp_path / "r"
+    rd.mkdir()
+    other = photo(render(flat, rd)[1], tmp_path / "other.jpg")  # page 2 of the form, not page 1
+    r = read_application([other], XY, blank_for(blank), ocr_text=NO_OCR_TEXT, ocr_field=fake_field, form_hint=("XY1", "fi"))
+    assert "Page 1 could not be lined up" in r.notes
+    assert all(f.value == "" and f.unsure for f in r.fields)
+
+
+def test_signature_date_preferred_over_other_dates():
+    from kelahelper.reader import form_date
+    fields = [Field("TX 1", "Hoitopäivämäärä", "text", 1, "1.1.2025"),
+              Field("TX 2", "Paikka ja aika", "text", 3, "Tampere 3.3.2026")]
+    assert form_date(fields) == ("2026-03-03", False)
+
+
+def test_date_from_other_label_is_unsure():
+    from kelahelper.reader import form_date
+    assert form_date([Field("TX 1", "Matkan päivämäärä", "text", 1, "5.6.2025")]) == ("2025-06-05", True)
+    assert form_date([Field("TX 1", "Puhelin", "text", 1, "040 1234")]) == ("", False)
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
+def test_upside_down_photo_without_exif_is_recognised(tmp_path):
+    blank, photos = setup(tmp_path, {"id": "131052-308T"})
+    img = cv2.imread(str(photos[0]))
+    cv2.imwrite(str(photos[0]), cv2.rotate(img, cv2.ROTATE_180))
+    r = read_application(photos, XY, blank_for(blank), ocr_field=fake_field)
+    assert r.form_code == "XY1"
+    assert next(f for f in r.fields if f.name == "TX 101").value == "131052-308T"
+
+
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract not installed")
+def test_code_is_found_when_first_photo_is_not_page_one(tmp_path):
+    blank, photos = setup(tmp_path, {"id": "131052-308T"}, pages=2)
+    r = read_application(list(reversed(photos)), XY, blank_for(blank), ocr_field=fake_field)
+    assert r.form_code == "XY1" and next(f for f in r.fields if f.name == "TX 101").value == "131052-308T"

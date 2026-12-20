@@ -16,6 +16,7 @@ from kelahelper.fsutil import write_private
 from kelahelper.reader import ReadResult
 
 ID_RE = re.compile(r"^[0-9a-f]{32}$")
+STUCK_AFTER = 600  # a read still "reading" after 10 minutes died with the worker (restart, crash)
 EXT = {b"%PDF": ".pdf", b"\x89PNG": ".png", b"\xff\xd8": ".jpg"}
 
 
@@ -42,6 +43,7 @@ class ScanJobs:
         self.run = run
         self.background = background
         self._lock = threading.Lock()
+        self.cleanup()
 
     def _dir(self, job_id: str) -> Path | None:
         return self.root / job_id if ID_RE.match(job_id or "") else None
@@ -99,6 +101,8 @@ class ScanJobs:
         meta = self._read(d) if d else None
         if meta is None:
             return None
+        if meta["status"] == "reading" and time.time() - meta["created"] > STUCK_AFTER:
+            meta.update(status="failed", error="Reading stopped before it finished. Please upload the file again.")
         return Job(job_id, meta["profile_id"], meta["keep"], tuple(meta["form_hint"]) if meta["form_hint"] else None,
                    meta["status"], meta["error"], meta["created"], [d / f for f in meta["files"]],
                    ReadResult.from_dict(meta["result"]) if meta["result"] else None)
@@ -114,6 +118,11 @@ class ScanJobs:
         if meta is not None:
             meta["profile_id"] = profile_id
             self._write(d, meta)
+
+    def discard_for_profile(self, profile_id: str) -> None:
+        for job in self._all():
+            if job.profile_id == profile_id:
+                self.discard(job.id)
 
     def discard(self, job_id: str) -> None:
         d = self._dir(job_id)

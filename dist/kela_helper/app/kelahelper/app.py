@@ -16,7 +16,7 @@ from kelahelper.auth import pin_is_set, session_secret, set_pin, verify_pin
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
 from kelahelper.applications import ApplicationStore, Field
-from kelahelper.autolabel import form_widgets, guess_fields
+from kelahelper.autolabel import fold, form_widgets, guess_fields
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
 from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
 from kelahelper.pdffill import fill_form
@@ -33,6 +33,7 @@ from kelahelper import mcpserver
 from kelahelper.tracker import Tracker, claim_deadline
 from kelahelper.travel import TripAnswers, decide_travel
 
+NOT_CARRIED = ("paivays", "paivamaara", "paikka ja aika", "allekirjoitus", "date", "signature", "pvm")
 DEFAULT_PLAYBOOKS = Path(__file__).resolve().parent.parent / "playbooks"
 FORM_MAX_AGE = 24 * 3600  # re-download the blank form daily so field changes are noticed
 FILLED_MAX_AGE = 24 * 3600  # filled forms hold personal data: delete after a day
@@ -161,6 +162,7 @@ def create_app(
         try:
             profiles.delete(pid)
             store.delete_for_profile(pid)
+            jobs.discard_for_profile(pid)
         except (KeyError, ValueError):
             pass
         return redirect("../../profile")
@@ -304,7 +306,8 @@ def create_app(
         names = {w.name for w in form_widgets(blank)}
         out: dict[str, str] = {}
         for f in prev.fields:
-            if not f.value:
+            # a guess, or a date or signature belonging to that one application, is not carried over
+            if not f.value or f.unsure or any(k in fold(f.label) for k in NOT_CARRIED):
                 continue
             if f.kind == "check":
                 name, _, on = f.name.rpartition("|")
@@ -360,6 +363,7 @@ def create_app(
     @app.route("/scan", methods=["GET", "POST"])
     def scan():
         if request.method == "GET":
+            jobs.cleanup()
             entry = form_index.get(request.args.get("form", ""))
             lang = lang_arg(request.args.get("lang"))
             return scan_page(form=form_label(entry) if entry else "", lang=lang)
@@ -397,7 +401,7 @@ def create_app(
         person = job.profile_id if profiles.has(job.profile_id) else active_id()
         cands = [(a, SCAN_LABELS[a], r.candidates[a]) for a in SCAN_ATTRS if a in r.candidates]
         data = {"form_code": r.form_code or "", "form_version": r.form_version, "language": r.language,
-                "form_date": r.form_date, "fields": r.fields, "originals": [], "id": None}
+                "form_date": r.form_date, "date_unsure": r.date_unsure, "fields": r.fields, "originals": [], "id": None}
         return application_page("review", data, person, r.notes, cands, f"{job_id}/save")
 
     def posted_values(fields) -> list[str]:
