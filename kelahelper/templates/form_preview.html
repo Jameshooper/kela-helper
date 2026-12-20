@@ -19,6 +19,7 @@
   {% endfor %}
 </ul>
 <p class="muted">{{ other }} other field(s) are left for you to fill in.</p>
+<p><a href="{{ root }}scan?form={{ entry.code }}&amp;lang={{ lang }}">Upload a filled copy of this form</a></p>
 <form method="post" action="{{ entry.code }}/fill"><input type="hidden" name="lang" value="{{ lang }}"><button class="btn btn-primary">Fill and download</button></form>
 {% endif %}
 {% endblock %}

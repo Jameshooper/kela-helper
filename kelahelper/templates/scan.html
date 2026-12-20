@@ -1,23 +1,34 @@
 {% extends "base.html" %}
+{% from "_person_picker.html" import person_picker with context %}
 {% block heading %}Read an older application{% endblock %}
 {% block body %}
-<p class="muted">Upload an earlier Kela application (PDF, or a photo) to copy your details from it into <strong>{{ who }}</strong>. The file is read and thrown away, nothing is kept.</p>
-{% if error %}<p class="warn">{{ error }}</p>{% endif %}
-<form method="post" action="scan" enctype="multipart/form-data" class="card">
-  <input type="file" name="file" accept="application/pdf,image/png,image/jpeg" required>
-  <button class="btn{% if found is none %} btn-primary{% endif %}">Read it</button>
+<p class="muted">Upload photos or a PDF of an earlier Kela application. Everything on it is read on this Home Assistant, and you check it before anything is saved.</p>
+{% if error %}<p class="error">{{ error }}</p>{% endif %}
+<section class="card">
+  <p>Saving to: <strong>{{ who }}</strong></p>
+  <details><summary>Change</summary>{{ person_picker(profiles, active, "scan") }}</details>
+</section>
+<form method="post" action="scan" enctype="multipart/form-data" class="card" id="upload">
+  <label for="form">Which form is this?</label>
+  <input type="text" id="form" name="form" list="form-list" value="{{ form }}" placeholder="Recognise it for me" autocomplete="off">
+  <datalist id="form-list">{% for o in options %}<option value="{{ o }}">{% endfor %}</datalist>
+  <div class="seg" role="radiogroup" aria-label="Form language">
+    <label><input type="radio" name="lang" value="fi" {% if lang != 'en' %}checked{% endif %}><span>Suomi</span></label>
+    <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %}><span>English</span></label>
+  </div>
+  <label for="file">Photos or PDF</label>
+  <input type="file" id="file" name="file" multiple accept="application/pdf,image/png,image/jpeg" required>
+  <p class="muted">One photo per page, in page order. Up to 6 files.</p>
+  <label class="check"><input type="checkbox" name="keep" checked> Keep the original file</label>
+  <p class="muted">The values you save are kept on this Home Assistant, and the original file too if you leave “Keep the original file” on.</p>
+  <button class="btn btn-primary" id="read-btn"><span class="spinner" hidden></span><span class="btn-label">Read it</span></button>
 </form>
-{% if found is not none %}
-  {% if found %}
-  <h2>Found</h2>
-  <p class="muted">Tick what to copy into the profile. Check each value against the original.</p>
-  <form method="post" action="scan/apply" class="card">
-    {% for attr, label, value in found %}
-    <label class="check"><input type="checkbox" name="use_{{ attr }}" checked> {{ label }}: <strong>{{ value }}</strong></label>
-    <input type="hidden" name="{{ attr }}" value="{{ value }}">
-    {% endfor %}
-    <button class="btn btn-primary">Save to profile</button>
-  </form>
-  {% else %}<div class="note"><p>Nothing recognisable found. Photos need to be sharp and straight on.</p></div>{% endif %}
-{% endif %}
+<script>
+document.getElementById("upload").addEventListener("submit", function () {
+  var b = document.getElementById("read-btn");
+  b.disabled = true;
+  b.querySelector(".spinner").hidden = false;
+  b.querySelector(".btn-label").textContent = "Reading your file…";
+});
+</script>
 {% endblock %}

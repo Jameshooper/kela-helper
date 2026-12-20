@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block head %}{% if job.status == "reading" %}<meta http-equiv="refresh" content="2">{% endif %}{% endblock %}
+{% block heading %}Read an older application{% endblock %}
+{% block body %}
+{% if job.status == "reading" %}
+<section class="card wait"><span class="spinner"></span><p>Reading your file… this can take a minute.</p></section>
+{% else %}
+<p class="error">{{ job.error }}</p>
+<a class="btn" href="{{ root }}scan">Try another file</a>
+{% endif %}
+{% endblock %}

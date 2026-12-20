@@ -23,8 +23,11 @@ from kelahelper.pdffill import fill_form
 from kelahelper.playbooks import is_stale, load_playbook
 from kelahelper.profile import Profile, load_profile, save_profile
 from kelahelper.profiles import ProfileStore
-from kelahelper.scan import EMAIL_RE, PHONE_RE, scan_pdf, valid_iban, valid_pid
+from kelahelper.jobs import ScanJobs, ext_for
+from kelahelper.reader import display_code, read_application
+from kelahelper.scan import EMAIL_RE, PHONE_RE, valid_iban, valid_pid
 import json
+import re
 import tempfile
 from kelahelper import mcpserver
 from kelahelper.tracker import Tracker, claim_deadline
@@ -41,6 +44,8 @@ def create_app(
     today: Callable[[], date] = date.today,
     now: Callable[[], datetime] = datetime.now,
     playbooks_dir: Path = DEFAULT_PLAYBOOKS,
+    reader: Callable | None = None,
+    background_reads: bool = True,
 ) -> Flask:
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -61,7 +66,7 @@ def create_app(
     app = Flask(__name__)
     app.secret_key = session_secret(data_dir)
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
-    app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
     open_endpoints = {"unlock", "setup_pin", "manifest", "static", "mcp_endpoint"}
 
     def rel(target: str) -> str:
@@ -298,32 +303,115 @@ def create_app(
         "address": lambda v: 0 < len(v) <= 120,
     }
 
+    def blank_for(code: str, lang: str) -> Path:
+        return cached_blank(entry_for(code), lang)
+
+    jobs = ScanJobs(data_dir / "jobs",
+                    reader or (lambda files, hint: read_application(files, form_index, blank_for, form_hint=hint)),
+                    background=background_reads)
+    MAX_FILES = 6
+
+    def form_label(entry: FormEntry, lang: str = "fi") -> str:
+        return f"{display_code(entry.code)} – {entry.title(lang)}"
+
+    def scan_page(error=None, form="", lang="fi", status=200):
+        label = dict(profiles.list()).get(active_id(), "")
+        options = [form_label(e) for e in form_index.forms]
+        return render_template("scan.html", error=error, who=label, profiles=profiles.list(), active=active_id(),
+                               form=form, lang=lang, options=options), status
+
     @app.route("/scan", methods=["GET", "POST"])
     def scan():
-        label = dict(profiles.list()).get(active_id(), "")
         if request.method == "GET":
-            return render_template("scan.html", found=None, error=None, who=label)
-        f = request.files.get("file")
-        head = f.read(8) if f else b""
-        if not f or not (head.startswith(b"%PDF") or head.startswith(b"\x89PNG") or head.startswith(b"\xff\xd8")):
-            return render_template("scan.html", found=None, error="Please choose a PDF, PNG or JPG file.", who=label), 400
-        f.seek(0)
-        with tempfile.TemporaryDirectory() as tmp:  # never kept: deleted as soon as it is read
-            path = Path(tmp) / "upload"
-            path.write_bytes(f.read())
-            found = scan_pdf(path)
-        rows = [(a, SCAN_LABELS[a], found[a]) for a in SCAN_ATTRS if a in found]
-        return render_template("scan.html", found=rows, error=None, who=label)
+            entry = form_index.get(request.args.get("form", ""))
+            lang = lang_arg(request.args.get("lang"))
+            return scan_page(form=form_label(entry) if entry else "", lang=lang)
+        lang = lang_arg(request.form.get("lang"))
+        form = request.form.get("form", "").strip()
+        uploads = [(f.filename or "", f.read()) for f in request.files.getlist("file") if f and f.filename]
+        if not uploads or len(uploads) > MAX_FILES or any(ext_for(data) is None for _, data in uploads):
+            return scan_page("Please choose PDF, PNG or JPG files (up to 6).", form, lang, 400)
+        hint = None
+        if form:
+            entry = form_index.get(re.split(r"\s+[–-]\s+", form, maxsplit=1)[0])
+            if not entry:
+                return scan_page("Unknown form. Pick one from the list or leave it empty.", form, lang, 400)
+            hint = (entry.code, entry.language_for(lang))
+        job_id = jobs.start(active_id(), uploads, keep=request.form.get("keep") == "on", form_hint=hint)
+        return redirect(f"scan/job/{job_id}")
 
-    @app.post("/scan/apply")
-    def scan_apply():
-        prof = load_profile(active_path())
+    def application_page(mode, app_data, person, notes, candidates, action, status=200):
+        entry = form_index.get(app_data["form_code"] or "")
+        groups: dict[int, list] = {}
+        for i, f in enumerate(app_data["fields"]):
+            groups.setdefault(f.page, []).append((i, f))
+        return render_template("application.html", mode=mode, a=app_data, entry=entry, person=person,
+                               profiles=profiles.list(), notes=notes, candidates=candidates, action=action,
+                               groups=sorted(groups.items()), display_code=display_code), status
+
+    @app.get("/scan/job/<job_id>")
+    def scan_job(job_id: str):
+        job = jobs.get(job_id)
+        if not job:
+            abort(404)
+        if job.status != "done":
+            return render_template("scan_wait.html", job=job)
+        r = job.result
+        person = job.profile_id if profiles.has(job.profile_id) else active_id()
+        cands = [(a, SCAN_LABELS[a], r.candidates[a]) for a in SCAN_ATTRS if a in r.candidates]
+        data = {"form_code": r.form_code or "", "form_version": r.form_version, "language": r.language,
+                "form_date": r.form_date, "fields": r.fields, "originals": [], "id": None}
+        return application_page("review", data, person, r.notes, cands, f"{job_id}/save")
+
+    def posted_values(fields) -> list[str]:
+        out = []
+        for i, f in enumerate(fields):
+            if f.kind == "check":
+                out.append("on" if request.form.get(f"c{i}") == "on" else "")
+            else:
+                out.append(request.form.get(f"v{i}", "").strip()[:500])
+        return out
+
+    def posted_head():
+        person = request.form.get("profile", "")
+        if not profiles.has(person):
+            abort(400)
+        code = normalize_code(request.form.get("form_code", "")) or ""
+        raw_date = request.form.get("form_date", "").strip()
+        try:
+            form_date = date.fromisoformat(raw_date).isoformat() if raw_date else ""
+        except ValueError:
+            form_date = ""
+        return person, code, form_date
+
+    @app.post("/scan/job/<job_id>/save")
+    def scan_save(job_id: str):
+        job = jobs.get(job_id)
+        if not job or job.status != "done":
+            abort(404)
+        person, code, form_date = posted_head()
+        r = job.result
+        values = posted_values(r.fields)
+        fields = [Field(f.name, f.label, f.kind, f.page, v, f.unsure and v == f.value) for f, v in zip(r.fields, values)]
+        app_id = store.add(person, code, r.form_version, r.language, form_date, fields, now().isoformat(timespec="seconds"),
+                           originals=job.files if job.keep else None)
+        prof_path = profiles.path(person)
+        prof = load_profile(prof_path)
+        changed = False
         for attr in SCAN_ATTRS:
             value = request.form.get(attr, "").strip()
             if request.form.get(f"use_{attr}") == "on" and value and SCAN_VALID[attr](value):
                 setattr(prof, attr, value)
-        save_profile(prof, active_path())
-        return redirect("../profile")
+                changed = True
+        if changed:
+            save_profile(prof, prof_path)
+        jobs.discard(job_id)
+        return redirect(f"../../../applications/{app_id}")
+
+    @app.post("/scan/job/<job_id>/discard")
+    def scan_discard(job_id: str):
+        jobs.discard(job_id)
+        return redirect("../../../scan")
 
     def prepare_for(code: str, lang: str, pid: str):
         """Download (cached), match and fill a form for one profile; returns name, filled and missing labels."""

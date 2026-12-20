@@ -115,3 +115,14 @@ def test_preview_marks_filled_and_empty_rows(tmp_path):
     html = client.get("forms/SV4").get_data(as_text=True)
     assert 'class="ok"' in html and "will fill" in html
     assert 'class="btn btn-primary"' in html and "Fill and download" in html
+
+
+def test_form_page_links_to_upload_filled_copy(tmp_path, blank_form):
+    import shutil
+
+    def fetch(url, dest):
+        shutil.copy(blank_form, dest)
+
+    client, _ = make_client(tmp_path, fetch=fetch)
+    html = client.get("forms/SV4?lang=fi").get_data(as_text=True)
+    assert 'href="../scan?form=SV4&amp;lang=fi"' in html and "Upload a filled copy of this form" in html
