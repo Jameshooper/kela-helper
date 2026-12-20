@@ -101,3 +101,14 @@ def test_manifest_served_without_unlock_and_has_standalone_display(tmp_path: Pat
 def test_gate_redirect_from_nested_path_is_relative(tmp_path: Path):
     client, _ = make_client(tmp_path, unlocked=False)
     assert client.get("download/x.pdf").headers["Location"] == "../unlock"
+
+
+def test_record_failure_shares_pin_lockout(tmp_path: Path):
+    from kelahelper.auth import locked_out, record_failure
+    set_pin(tmp_path, PIN)
+    for _ in range(5):
+        assert not locked_out(tmp_path, T0)
+        record_failure(tmp_path, T0)
+    assert locked_out(tmp_path, T0)
+    assert not verify_pin(tmp_path, PIN, T0 + timedelta(minutes=14))
+    assert verify_pin(tmp_path, PIN, T0 + timedelta(minutes=16))
