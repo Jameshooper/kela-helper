@@ -90,6 +90,12 @@ def make_client(tmp_path, fetch=None, today=None, now=None, unlocked=True, pin_s
     return client, app
 
 
+def token_in(html):
+    """The Claude token from where the page shows it (random CSRF tokens elsewhere in the page can look like one)."""
+    import re
+    return re.search(r'<code class="select-all">(kh_[A-Za-z0-9_-]+)</code>', html).group(1)
+
+
 def kela(app):
     """The app's own stores and vault (they need the app to be unlocked)."""
     return app.extensions["kela"]

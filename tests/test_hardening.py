@@ -8,7 +8,7 @@ from datetime import date, datetime
 import pytest
 from reportlab.pdfgen import canvas
 
-from conftest import PIN, app_store, filled_download, kela, make_client, sealer_for
+from conftest import PIN, app_store, filled_download, kela, make_client, sealer_for, token_in
 
 NEW_PIN = "9753108642"
 
@@ -134,8 +134,7 @@ def test_wrapped_keys_are_slow_to_guess(tmp_path):
 # --- Claude (MCP) ------------------------------------------------------------------------------
 
 def _token(client):
-    import re
-    return re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)).group(0)
+    return token_in(client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True))
 
 
 def _rpc(client, token, body):

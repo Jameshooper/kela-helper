@@ -3,7 +3,7 @@ import re
 
 from pypdf import PdfReader
 
-from conftest import app_store, make_client, profile_store
+from conftest import app_store, make_client, profile_store, token_in
 from kelahelper.applications import Field
 from test_forms_routes import _filled, _fixture_fetch, _store_previous, save_id
 from test_mcp import call
@@ -137,7 +137,7 @@ def test_home_and_form_page_lead_back_to_a_draft(tmp_path):
 
 def test_a_form_claude_prepares_is_a_draft_in_the_app(tmp_path):
     client = start(tmp_path)
-    token = re.search(r"kh_[\w-]+", client.post("mcp-token", data={"pin": "1234567890"}).get_data(as_text=True)).group(0)
+    token = token_in(client.post("mcp-token", data={"pin": "1234567890"}).get_data(as_text=True))
     r = call(client.application.test_client(), token, "prepare_form", {"form_code": "SV4", "profile_id": "me"})
     a = app_store(tmp_path).list_for("me")[0]
     assert a.status == "draft" and "010190" not in str(r) and "Home" in r["where"]
