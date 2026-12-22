@@ -1,9 +1,10 @@
-{% if waiting %}
+{% if waiting or photo_pages %}
 <section class="card">
   <p class="group-title">Waiting for your check</p>
   <ul class="list">
+  {% if photo_pages %}<li><a class="row" href="photos"><span class="badge">{{ photo_pages }}</span><span>{{ "1 photo" if photo_pages == 1 else "%d photos"|format(photo_pages) }}, not read yet</span></a></li>{% endif %}
   {% for j in waiting %}{% set code = j.result.form_code if j.result else "" %}<li><a class="row" href="scan/job/{{ j.id }}"><span class="badge">{{ display_code(code) if code else "?" }}</span><span>{{ "Still being read" if j.status == "reading" else "Could not be read" if j.status == "failed" else "Uploaded form, not saved yet" }}</span></a></li>{% endfor %}
   </ul>
-  <p class="muted">An upload is cleared after 24 hours, or when you upload another one.</p>
+  <p class="muted">{% if waiting %}An upload is cleared after 24 hours, or when you upload another one.{% endif %}{% if photo_pages %} Photos are cleared after a week.{% endif %}</p>
 </section>
 {% endif %}

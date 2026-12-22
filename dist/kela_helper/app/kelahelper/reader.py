@@ -14,6 +14,7 @@ import subprocess
 import unicodedata
 from dataclasses import asdict, dataclass, field
 from datetime import date
+from io import BytesIO
 from pathlib import Path
 from typing import Callable
 
@@ -63,9 +64,9 @@ def run_tool(cmd: list[str], timeout: int, **kw) -> subprocess.CompletedProcess:
     return subprocess.run(cmd, timeout=timeout, preexec_fn=_tool_limits, **kw)  # noqa: S603,PLW1510
 
 
-def image_size(path: Path) -> tuple[int, int] | None:
-    """(width, height) from a PNG or JPEG header, without decoding the picture."""
-    with open(path, "rb") as f:
+def image_size(source: Path | bytes) -> tuple[int, int] | None:
+    """(width, height) from a PNG or JPEG header (a file, or its bytes), without decoding the picture."""
+    with BytesIO(source) if isinstance(source, bytes) else open(source, "rb") as f:
         head = f.read(32)
         if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
             return struct.unpack(">II", head[16:24])

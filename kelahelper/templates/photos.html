@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_person_picker.html" import person_picker with context %}
+{% block head %}<style>
+  .shots{list-style:none;margin:0 0 1rem;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.75rem}
+  .shot{background:var(--surface);border-radius:var(--radius);box-shadow:var(--shadow);padding:.6rem;scroll-margin-top:5rem}
+  .shot img{display:block;width:100%;height:13rem;object-fit:contain;background:var(--surface-2);border-radius:6px}
+  .shot p{margin:.4rem 0}
+  .shot form{margin:0}
+  .shot .btn{width:100%;margin-top:.35rem;padding:.3rem .4rem;font-size:.9rem;min-height:44px}
+  .pick{position:relative;overflow:hidden;cursor:pointer}
+  .pick input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer;font-size:0}
+  .pick:focus-within{outline:2px solid var(--accent);outline-offset:2px}
+  .adding{display:block}
+  .adding .row-of-two{display:flex;gap:.5rem}
+  .adding .pick{flex:1;margin-top:0;display:flex;align-items:center;justify-content:center;text-align:center}
+  #adding-status:empty,#again[hidden]{display:none}
+</style>
+<script src="{{ root }}static/photos.js" defer></script>{% endblock %}
+{% block heading %}Photograph a form{% endblock %}
+{% block body %}
+<p class="muted">Take a photo of each page, one after another. Each is cropped to the paper and cleaned up here on your Home Assistant. You can stop at any time and carry on from another device: open Kela helper there and look on Home.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<section class="card">
+  <p>Saving to: <strong>{{ who }}</strong></p>
+  <details><summary>Change</summary>{{ person_picker(profiles, active, "photos") }}</details>
+</section>
+{% if pages %}
+<ol class="shots">
+{% for p in pages %}<li class="shot" id="p-{{ p.id }}">
+  <img src="{{ root }}photos/{{ p.id }}.jpg?v={{ p.turn }}{{ p.crop|int }}" alt="Page {{ loop.index }}">
+  <p><strong>Page {{ loop.index }}</strong></p>
+  {% if p.crop and not p.found %}<p class="muted">The edges of the paper were not found, so the whole photo is kept. A darker table helps.</p>{% endif %}
+  <form method="post" action="{{ root }}photos/{{ p.id }}/turn"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn" aria-label="Turn page {{ loop.index }}">Turn</button></form>
+  {% if not loop.first %}<form method="post" action="{{ root }}photos/{{ p.id }}/earlier"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn" aria-label="Move page {{ loop.index }} earlier">Move earlier</button></form>{% endif %}
+  {% if p.found %}<form method="post" action="{{ root }}photos/{{ p.id }}/crop"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn">{{ "Show the whole photo" if p.crop else "Crop to the paper" }}</button></form>{% endif %}
+  <form method="post" action="{{ root }}photos/{{ p.id }}/remove" data-confirm="Remove page {{ loop.index }}?"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet" aria-label="Remove page {{ loop.index }}">Remove</button></form>
+</li>{% endfor %}
+</ol>
+<form method="post" action="{{ root }}photos/read" class="card" data-keep><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="profile" value="{{ active }}">
+{% include "_which_form.html" %}
+  <label class="check"><input type="checkbox" name="keep"> Keep the pictures with the application</label>
+  <p class="muted">You check everything before it is saved, here or on another device. The pictures are thrown away after that unless you tick the box.</p>
+  <button class="btn btn-primary" data-busy="One moment…"><span class="spinner" hidden></span><span class="btn-label">Read {{ "this page" if pages|length == 1 else "these %d pages"|format(pages|length) }}</span></button>
+</form>
+<form method="post" action="{{ root }}photos/discard" data-confirm="Remove all these photos?"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="profile" value="{{ active }}"><button class="btn btn-quiet">Remove all photos</button></form>
+{% endif %}
+<form method="post" action="{{ root }}photos/add" enctype="multipart/form-data" id="add" class="sticky-actions adding"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="profile" value="{{ active }}">
+  <p id="adding-status" class="note" role="status"></p>
+  <button type="button" class="btn" id="again" hidden>Try again</button>
+  <div class="row-of-two">
+    <label class="btn{% if not pages %} btn-primary{% endif %} pick"><span>{{ "Take the next photo" if pages else "Take a photo" }}</span><input type="file" name="file" accept="image/jpeg,image/png" capture="environment"></label>
+    <label class="btn pick"><span>Choose photos</span><input type="file" name="file" accept="image/jpeg,image/png" multiple></label>
+  </div>
+  <noscript><button class="btn">Add</button></noscript>
+</form>
+{% endblock %}

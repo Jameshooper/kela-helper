@@ -22,7 +22,7 @@ from kelahelper.profiles import ProfileStore
 from kelahelper.tracker import Tracker
 from kelahelper.vault import Sealer, is_legacy, is_sealed
 
-FOLDERS = ("profiles", "originals", "jobs", "filled")
+FOLDERS = ("profiles", "originals", "jobs", "filled", "photos")
 TABLES = {"applications.db": "records", "tracker.db": "entries"}
 
 
