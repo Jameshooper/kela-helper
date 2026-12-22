@@ -238,7 +238,7 @@ def test_repeated_id_box_is_filled_and_claim_details_are_not_carried_over(tmp_pa
     from pypdf import PdfReader
     from kelahelper.applications import Field
     client, _ = make_client(tmp_path, fetch=_form)
-    client.post("profile", data={"personal_id": "010190-123A"})
+    client.post("profile", data={"personal_id": "010190-123M"})
     app_store(tmp_path).add("me", "Y77", "", "fi", "2026-03-03", [
         Field("DT 2", "Matkan päivämäärä", "text", 2, "03.11.2026"),
         Field("NR 3", "Matkakulut euroa", "text", 2, "13,86"),
@@ -248,7 +248,7 @@ def test_repeated_id_box_is_filled_and_claim_details_are_not_carried_over(tmp_pa
     out = tmp_path / "o.pdf"
     out.write_bytes(filled_download(client, r))
     values = {k: v.get("/V") for k, v in PdfReader(out).get_fields().items()}
-    assert values["TX 1"] == values["TX 1copy"] == "010190-123A"
+    assert values["TX 1"] == values["TX 1copy"] == "010190-123M"
     assert values["TX 4"] == "Oma auto"
     assert not values.get("DT 2") and not values.get("NR 3")
 
@@ -345,7 +345,7 @@ def test_travel_sv4_fills_the_repeated_id_box(tmp_path):
         c.save()
 
     client, _ = make_client(tmp_path, fetch=sv4)
-    client.post("profile", data={"personal_id": "010190-123A"})
+    client.post("profile", data={"personal_id": "010190-123M"})
     html = client.post("travel", data={"mode": "own_car", "provider": "public", "one_way_km": "42",
                                        "treatment_kela_reimbursable": "on"}).get_data(as_text=True)
     import re
@@ -353,7 +353,7 @@ def test_travel_sv4_fills_the_repeated_id_box(tmp_path):
     out = tmp_path / "t.pdf"
     out.write_bytes(client.get(f"download/{name}").data)
     values = {k: v.get("/V") for k, v in PdfReader(out).get_fields().items()}
-    assert values["TX 1000"] == values["TX 1000copy"] == "010190-123A"
+    assert values["TX 1000"] == values["TX 1000copy"] == "010190-123M"
 
 
 def test_broken_cached_form_on_the_forms_page_is_a_message_not_a_500(tmp_path):

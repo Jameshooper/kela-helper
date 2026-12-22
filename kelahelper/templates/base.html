@@ -49,7 +49,7 @@
   .warn{background:var(--warn-bg);color:var(--warn-fg);border-radius:var(--radius);padding:.75rem 1rem;margin:0 0 1rem}
   .error{background:var(--err-bg);color:var(--err-fg);border-radius:var(--radius);padding:.75rem 1rem;margin:0 0 1rem}
   label{display:block;margin:.85rem 0 .3rem;font-weight:600;font-size:.9rem;color:var(--fg)}
-  input[type=text],input[type=number],input[type=password],input[type=search],input:not([type]),select,textarea{
+  input[type=text],input[type=number],input[type=password],input[type=search],input[type=date],input:not([type]),select,textarea{
     width:100%;min-height:44px;padding:.55rem .75rem;font:inherit;background:var(--field-bg);color:var(--field-fg);
     border:1px solid var(--field-border);border-radius:10px}
   input:focus,select:focus,textarea:focus,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -87,6 +87,7 @@
   .sticky-actions{position:sticky;bottom:calc(4.25rem + env(safe-area-inset-bottom));z-index:5;margin:0 -1rem;padding:.5rem 1rem .75rem;
     background:linear-gradient(to bottom,transparent,var(--bg) 35%)}
   .sticky-actions>.btn,.sticky-actions>button{width:100%;margin-top:0}
+  .sticky-actions{display:flex;gap:.5rem}.sticky-actions>.btn:not(.btn-primary){flex:0 1 7rem}
   @media (max-width:699px){form .btn-primary{width:100%}}
   form .inline>.btn{width:auto}
   table{width:100%;border-collapse:collapse}

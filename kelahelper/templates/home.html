@@ -9,6 +9,14 @@
 <form method="post" action="integration-notice/dismiss"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="btn">Done</button></form></div>{% endif %}
 {% if tracked %}<p class="note">Saved. The claim deadline is listed below.</p>{% endif %}
 <section class="card">{{ person_picker(profiles, active, "") }}</section>
+{% if drafts %}
+<section class="card">
+  <p class="group-title">Not sent yet</p>
+  <ul class="list">
+  {% for a in drafts %}<li><a class="row" href="applications/{{ a.id }}"><span class="badge">{{ display_code(a.form_code) if a.form_code else "?" }}</span><span>{{ titles.get(a.form_code, "Unknown form") }}{% if a.form_date %} · {{ a.form_date | nicedate }}{% endif %}</span></a></li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 {% if due %}
 <section class="card">
   <p class="group-title">Claim deadlines</p>

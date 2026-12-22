@@ -37,14 +37,14 @@ def make_old_data(d):
     (d / "jobs" / ("a" * 32) / "in-1.jpg").write_bytes(b"\xff\xd8Anna upload")
     (d / "jobs" / ("a" * 32) / "job.json").write_text(json.dumps({"profile_id": "me", "note": "Anna"}))
     (d / "filled").mkdir()
-    (d / "filled" / "SV4-1.pdf").write_bytes(b"%PDF Anna 010190-123A")
+    (d / "filled" / "SV4-1.pdf").write_bytes(b"%PDF Anna 010190-123M")
     (d / "forms").mkdir()
     (d / "forms" / "SV4.pdf").write_bytes(b"%PDF blank")
     (d / "pin.json").write_text("{}")
     with sqlite3.connect(d / "applications.db") as db:
         db.executescript(OLD_APPS)
         db.execute("INSERT INTO applications VALUES (7, 'me', 'SV4', '02.23', 'fi', '2026-03-03', '2026-12-19T10:00:00')")
-        db.execute("INSERT INTO application_fields VALUES (7, 0, 'TX 1', 'Henkilötunnus', 'text', 1, '010190-123A', 0)")
+        db.execute("INSERT INTO application_fields VALUES (7, 0, 'TX 1', 'Henkilötunnus', 'text', 1, '010190-123M', 0)")
         db.execute("INSERT INTO application_fields VALUES (7, 1, 'CB 1|1', 'Anna ticks', 'check', 2, 'on', 1)")
     with sqlite3.connect(d / "tracker.db") as db:
         db.execute("CREATE TABLE submissions (id INTEGER PRIMARY KEY AUTOINCREMENT, benefit_id TEXT NOT NULL,"
@@ -63,11 +63,11 @@ def test_migration_seals_everything_and_keeps_data(tmp_path, old_data):
     for f in tmp_path.rglob("*"):
         if f.is_file() and f.name not in NOT_SEALED and "forms" not in f.parts:
             raw = f.read_bytes()
-            assert b"010190-123A" not in raw and b"Anna" not in raw and b"FI21" not in raw, f
+            assert b"010190-123M" not in raw and b"Anna" not in raw and b"FI21" not in raw, f
     assert (tmp_path / "forms" / "SV4.pdf").read_bytes() == b"%PDF blank"
     store = ApplicationStore(tmp_path / "applications.db", tmp_path / "originals", lambda: SEALER)
     a = store.get(old_data.app_id)
-    assert a.fields[0].value == "010190-123A" and a.fields[1].unsure and a.originals == ["page-1.jpg"]
+    assert a.fields[0].value == "010190-123M" and a.fields[1].unsure and a.originals == ["page-1.jpg"]
     assert store.original_bytes(7, "page-1.jpg") == b"\xff\xd8Anna photo"
     profiles = ProfileStore(tmp_path, lambda: SEALER)
     assert profiles.load("me").first_name == "Anna" and "Anna Virtanen" in dict(profiles.list()).values()
@@ -162,4 +162,4 @@ def test_interrupted_migration_still_vacuums_old_plaintext(tmp_path, old_data):
     encrypt_existing(tmp_path, SEALER)  # the next unlock finishes the job
     for name in ("applications.db", "tracker.db"):
         raw = (tmp_path / name).read_bytes()
-        assert b"010190-123A" not in raw and b"Henkil" not in raw and b"2027-01-02" not in raw, name
+        assert b"010190-123M" not in raw and b"Henkil" not in raw and b"2027-01-02" not in raw, name

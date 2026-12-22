@@ -55,9 +55,9 @@ def test_sv4_mapping_names_exist_in_real_form():
 
 @real_only
 def test_sv4_fill_roundtrip_on_real_form(tmp_path: Path):
-    p = Profile("Äijä", "Öberg-Åström", personal_id="010190-123A", phone="+358401234567", email="a@x.fi", iban="FI2112345600000785")
+    p = Profile("Äijä", "Öberg-Åström", personal_id="010190-123M", phone="+358401234567", email="a@x.fi", iban="FI2112345600000785")
     out = tmp_path / "filled.pdf"
     assert fill_form(Path(REAL), SV4_MAPPING, p, out) == []
     v = {k: f.get("/V") for k, f in PdfReader(out).get_fields().items()}
     assert v["TX 1001"] == "Öberg-Åström Äijä"
-    assert v["TX 1000"] == "010190-123A"
+    assert v["TX 1000"] == "010190-123M"

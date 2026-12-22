@@ -9,6 +9,7 @@ import re
 import secrets
 import time
 import uuid
+from dataclasses import replace
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
@@ -21,10 +22,11 @@ from pdfminer.psexceptions import PSException
 from pypdf.errors import PyPdfError
 
 from kelahelper import mcpserver
-from kelahelper.applications import ApplicationStore, Field
+from kelahelper.applications import STATUSES, ApplicationStore, Field
 from kelahelper.auth import (MIN_PIN, attempt_succeeded, begin_attempt, check_new_pin, drop_legacy_hash, legacy_verify,
                              pin_is_set, session_secret, set_pin)
-from kelahelper.autolabel import fold, form_widgets, guess_fields
+from kelahelper.autolabel import form_widgets, guess_fields
+from kelahelper.carry import carried_over, fit, fit_same_form
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
@@ -48,9 +50,6 @@ from kelahelper.vault import Locked, Sealer, Vault, ram_tmpdir
 
 LOG = logging.getLogger(__name__)
 HELSINKI = ZoneInfo("Europe/Helsinki")
-# per-claim answers that never carry over to a new copy of a form: dates, places and times, signatures, sums
-NOT_CARRIED = ("paivays", "paivamaara", "paiva", "paikka ja aika", "allekirjoitus", "date", "signature", "pvm",
-               "euroa", "euro", "eur", "summa", "amount")
 DEFAULT_PLAYBOOKS = Path(__file__).resolve().parent / "data" / "playbooks"
 FORM_MAX_AGE = 24 * 3600  # re-download the blank form daily so field changes are noticed
 TOKEN_MSG = "Kela helper's data is locked for Claude. Make a new token on the Connect page."  # nosec B105 - a message
@@ -411,7 +410,8 @@ def create_app(
         soon = {r.id for r in tracker.due_soon(today())}
         return render_template("home.html", due=upcoming, soon=soon, profiles=profiles.list(), active=active_id(),
                                short_pin=session.get("short_pin"), tracked=request.args.get("tracked"),
-                               integration=integration_notice())
+                               integration=integration_notice(), titles=form_titles,
+                               drafts=[a for a in store.list_for(active_id()) if a.status == "draft"])
 
     @app.post("/integration-notice/dismiss")
     def dismiss_integration_notice():
@@ -420,13 +420,18 @@ def create_app(
 
     @app.route("/profile", methods=["GET", "POST"])
     def profile():
+        p, problem = profiles.load(active_id()), None
         if request.method == "POST":
-            fields = Profile.__dataclass_fields__
-            profiles.save(active_id(), Profile(**{k: request.form.get(k, "").strip()[:200] for k in fields}))
-            return redirect("profile?saved=1")
-        return render_template("profile.html", p=profiles.load(active_id()), profiles=profiles.list(), active=active_id(),
-                               apps=store.list_for(active_id()), titles={f.code: f.title() for f in form_index.forms},
-                               saved=request.args.get("saved"), notice=request.args.get("notice"))
+            old, p = p, Profile(**{k: request.form.get(k, "").strip()[:200] for k in Profile.__dataclass_fields__})
+            bad = [PROFILE_LABELS[k] for k in PROFILE_LABELS
+                   if getattr(p, k) != getattr(old, k) and not detail_ok(k, getattr(p, k))]
+            if not bad:
+                profiles.save(active_id(), p)
+                return redirect("profile?saved=1")
+            problem = "Please check: " + ", ".join(bad) + ". Nothing was saved."
+        return render_template("profile.html", p=p, problem=problem, profiles=profiles.list(), active=active_id(),
+                               apps=store.list_for(active_id()), titles=form_titles,
+                               saved=request.args.get("saved"), notice=request.args.get("notice")), 400 if problem else 200
 
     @app.post("/profiles/select")
     def profiles_select():
@@ -500,7 +505,7 @@ def create_app(
                 prof = profiles.load(pid)
                 mapping = with_copies(SV4_MAPPING, blank)
                 unfilled = fill_sealed(blank, mapping, prof, name)
-                record_filled(pid, "SV4", "en", blank, mapping, prof, None)
+                record_filled(pid, "SV4", "en", blank, mapping, prof, None, name)
                 return name, unfilled
             except BAD_PDF:
                 blank.unlink(missing_ok=True)  # corrupt cache: download again once
@@ -560,6 +565,7 @@ def create_app(
         )
 
     form_index = FormIndex.load()
+    form_titles = {f.code: f.title() for f in form_index.forms}
 
     def entry_for(code: str) -> FormEntry:
         c = normalize_code(code)
@@ -598,6 +604,9 @@ def create_app(
                 out[f"{field}copy"] = attr
         return out
 
+    def field_map(guesses, blank: Path) -> dict[str, str]:
+        return with_copies({g.field: g.attr for g in guesses if g.attr}, blank)
+
     def form_context(code: str, lang: str):
         entry = entry_for(code)
         lang = entry.language_for(lang)
@@ -613,10 +622,15 @@ def create_app(
                     out.append(attr)
         return out
 
-    def posted_details(attrs: list[str], prof: Profile) -> tuple[Profile, list[str], list[str]]:
-        """The profile with what was typed on the form page: (new profile, changed attrs, refused labels)."""
-        new = Profile(**{k: getattr(prof, k) for k in Profile.__dataclass_fields__})
-        changed, bad = [], []
+    def detail_ok(attr: str, value: str) -> bool:
+        """An empty detail is fine; a typed one must be valid."""
+        return not value or SCAN_VALID.get(attr, lambda v: len(v) <= 100)(value)
+
+    def posted_details(attrs: list[str], prof: Profile) -> tuple[Profile, Profile, list[str], list[str]]:
+        """What was typed on the form page: (details for this form, details for the profile, cleared attrs, refused
+        labels). Clearing a detail leaves it off this form only; the profile keeps it."""
+        form, keep = replace(prof), replace(prof)
+        cleared, bad = [], []
         for attr in attrs:
             raw = request.form.get(f"p_{attr}")
             if raw is None:
@@ -624,25 +638,28 @@ def create_app(
             value = raw.strip()[:200]
             if value == getattr(prof, attr):
                 continue
-            check = SCAN_VALID.get(attr, lambda v: len(v) <= 100)
-            if value and not check(value):
+            if not detail_ok(attr, value):
                 bad.append(PROFILE_LABELS[attr])
                 continue
-            setattr(new, attr, value)
-            changed.append(attr)
-        return new, changed, bad
+            setattr(form, attr, value)
+            if value:
+                setattr(keep, attr, value)
+            else:
+                cleared.append(attr)
+        return form, keep, cleared, bad
 
-    def record_filled(pid: str, code: str, lang: str, blank: Path, mapping: dict, prof: Profile, extra) -> int:
-        """Keep a filled form as one of this person's applications, as the app filled it."""
+    def record_filled(pid: str, code: str, lang: str, blank: Path, mapping: dict, prof: Profile, extra, pdf: str) -> int:
+        """Keep a filled form as one of this person's applications: a draft, as the app filled it."""
         fields = []
         for w in form_widgets(blank):
             if w.kind == "check":
                 on = (extra or {}).get(w.name) == w.on_value
-                fields.append(Field(f"{w.name}|{w.on_value}", w.label, "check", w.page, "on" if on else ""))
+                fields.append(Field(f"{w.name}|{w.on_value}", w.label, "check", w.page + 1, "on" if on else ""))
             else:
                 value = getattr(prof, mapping[w.name], "") if w.name in mapping else ""
-                fields.append(Field(w.name, w.label, "text", w.page, value or (extra or {}).get(w.name, "")))
-        return store.add(pid, code, "", lang, today().isoformat(), fields, now().isoformat(timespec="seconds"))
+                fields.append(Field(w.name, w.label, "text", w.page + 1, value or (extra or {}).get(w.name, "")))
+        return store.add(pid, code, "", lang, today().isoformat(), fields, now().isoformat(timespec="seconds"),
+                         status="draft", pdf=pdf)
 
     def preview_page(entry, lang, blank, guesses, pid, problem=None, status=200):
         prof = profiles.load(pid)
@@ -655,16 +672,16 @@ def create_app(
             for g in guesses if g.attr
         ]
         other = len(guesses) - len(rows)
-        prev = store.latest_for(pid, entry.code)
+        prev, carried = previous_answers(entry.code, blank, field_map(guesses, blank), pid)
         previous = None
         if prev:
-            carried = previous_answers(entry.code, blank, pid)
             previous = {"code": display_code(prev.form_code), "date": prev.form_date,
                         "answers": sum(1 for v in carried.values() if not v.startswith("/")),
                         "ticks": sum(1 for v in carried.values() if v.startswith("/"))}
+        draft = next((a for a in store.list_for(pid) if a.form_code == entry.code and a.status == "draft"), None)
         details = [(a, PROFILE_LABELS[a], getattr(prof, a)) for a in needed_attrs(guesses)]
         return render_template("form_preview.html", entry=entry, lang=lang, error=None, problem=problem, rows=rows, other=other,
-                               previous=previous, profiles=profiles.list(), active=pid, details=details,
+                               previous=previous, draft=draft, profiles=profiles.list(), active=pid, details=details,
                                who=dict(profiles.list()).get(pid, "")), status
 
     @app.get("/forms/<code>")
@@ -678,29 +695,21 @@ def create_app(
             return render_template("form_preview.html", entry=entry, lang=lang, error="Could not download or read the form from kela.fi.", rows=[]), 502
         return preview_page(entry, lang, blank, guesses, chosen_profile(request.args.get("profile")))
 
-    def carried_over(f: Field) -> bool:
-        """Answers worth reusing on a new copy: not guesses, not dates, sums or signatures of that one claim."""
-        if not f.value or f.unsure or f.name.startswith("DT ") or any(k in fold(f.label) for k in NOT_CARRIED):
-            return False
-        return not re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{2,4}", f.value.strip())
+    def previous_answers(code: str, blank: Path, mapping: dict[str, str], pid: str):
+        """(application, its reusable answers by field name of this blank) from this person's saved copies.
 
-    def previous_answers(code: str, blank: Path, pid: str) -> dict[str, str]:
-        """Answers from this person's latest saved copy of the form, by field name of the current blank."""
-        prev = store.latest_for(pid, code)
-        if not prev:
-            return {}
-        names = {w.name for w in form_widgets(blank)}
-        out: dict[str, str] = {}
-        for f in prev.fields:
-            if not carried_over(f):
+        The newest copy that holds answers of its own: one with only profile details would hide the older,
+        fuller one."""
+        widgets = form_widgets(blank)
+        newest = None
+        for a in store.list_for(pid):
+            if a.form_code != code:
                 continue
-            if f.kind == "check":
-                name, _, on = f.name.rpartition("|")
-                if name in names and on:
-                    out[name] = on
-            elif f.name in names:
-                out[f.name] = f.value
-        return out
+            answers = fit(a.fields, widgets, keep=carried_over)
+            newest = newest or (a, answers)
+            if any(name not in mapping for name in answers):
+                return a, answers
+        return newest or (None, {})
 
     @app.post("/forms/<code>/fill")
     def form_fill(code: str):
@@ -711,18 +720,23 @@ def create_app(
         except (ValueError, OSError, *BAD_PDF) as exc:
             LOG.warning("form %s could not be read: %s", code, type(exc).__name__)
             return render_template("form_preview.html", entry=entry_for(code), lang=lang, error="Could not fill the form.", rows=[]), 502
-        prof, changed, bad = posted_details(needed_attrs(guesses), profiles.load(pid))
+        saved = profiles.load(pid)
+        prof, keep, cleared, bad = posted_details(needed_attrs(guesses), saved)
+        changed = keep != saved
         if bad:
             return preview_page(entry, lang, blank, guesses, pid, status=400,
                                 problem="Please check: " + ", ".join(bad) + ". Nothing was saved or filled.")
         if changed:  # new or corrected details belong to the person, for every later form
-            profiles.save(pid, prof)
+            profiles.save(pid, keep)
         try:
             name = f"{entry.code}-{uuid.uuid4().hex}.pdf"
-            mapping = with_copies({g.field: g.attr for g in guesses if g.attr}, blank)
-            extra = previous_answers(entry.code, blank, pid) if request.form.get("use_previous") == "on" else None
+            mapping = field_map(guesses, blank)
+            extra = None
+            if request.form.get("use_previous") == "on":
+                off = {*cleared, *(["kela_name"] if {"first_name", "last_name"} & set(cleared) else [])}
+                extra = {k: v for k, v in previous_answers(entry.code, blank, mapping, pid)[1].items() if mapping.get(k) not in off}
             fill_sealed(blank, mapping, prof, name, extra=extra)
-            app_id = record_filled(pid, entry.code, lang, blank, mapping, prof, extra)
+            app_id = record_filled(pid, entry.code, lang, blank, mapping, prof, extra, name)
         except (ValueError, OSError, *BAD_PDF) as exc:
             LOG.warning("form %s could not be filled: %s", code, type(exc).__name__)
             return render_template("form_preview.html", entry=entry, lang=lang, error="Could not fill the form.", rows=[]), 502
@@ -778,7 +792,7 @@ def create_app(
         return redirect(f"scan/job/{job_id}")
 
     def application_page(mode, app_data, person, notes, candidates, action, status=200, saved=False, filled=None,
-                         profile_updated=False):
+                         profile_updated=False, problem=None, used=()):
         entry = form_index.get(app_data["form_code"] or "")
         groups: dict[int, list] = {}
         for i, f in enumerate(app_data["fields"]):
@@ -786,7 +800,16 @@ def create_app(
         return render_template("application.html", mode=mode, a=app_data, entry=entry, person=person,
                                profiles=profiles.list(), notes=notes, candidates=candidates, action=action,
                                groups=sorted(groups.items()), display_code=display_code, saved=saved, filled=filled,
-                               profile_updated=profile_updated), status
+                               profile_updated=profile_updated, problem=problem, used=used), status
+
+    def review_page(job, action: str, **typed):
+        r = job.result
+        person = job.profile_id if profiles.has(job.profile_id) else active_id()
+        cands = [(a, SCAN_LABELS[a], r.candidates[a]) for a in SCAN_ATTRS if a in r.candidates]
+        data = {"form_code": r.form_code or "", "form_version": r.form_version, "language": r.language,
+                "form_date": r.form_date, "date_unsure": r.date_unsure, "fields": r.fields, "originals": [], "id": None,
+                "keep": job.keep}
+        return application_page("review", {**data, **typed.pop("data", {})}, typed.pop("person", person), r.notes, cands, action, **typed)
 
     @app.get("/scan/job/<job_id>")
     def scan_job(job_id: str):
@@ -795,13 +818,7 @@ def create_app(
             abort(404)
         if job.status != "done":
             return render_template("scan_wait.html", job=job)
-        r = job.result
-        person = job.profile_id if profiles.has(job.profile_id) else active_id()
-        cands = [(a, SCAN_LABELS[a], r.candidates[a]) for a in SCAN_ATTRS if a in r.candidates]
-        data = {"form_code": r.form_code or "", "form_version": r.form_version, "language": r.language,
-                "form_date": r.form_date, "date_unsure": r.date_unsure, "fields": r.fields, "originals": [], "id": None,
-                "keep": job.keep}
-        return application_page("review", data, person, r.notes, cands, f"{job_id}/save")
+        return review_page(job, f"{job_id}/save")
 
     def posted_values(fields) -> list[str]:
         out = []
@@ -816,21 +833,34 @@ def create_app(
         person = request.form.get("profile", "")
         if not profiles.has(person):
             abort(400)
-        code = normalize_code(request.form.get("form_code", "")) or ""
+        raw_code = request.form.get("form_code", "").strip()[:20]
+        code = normalize_code(raw_code) or ""
         raw_date = request.form.get("form_date", "").strip()
         try:
             form_date = date.fromisoformat(raw_date).isoformat() if raw_date else ""
         except ValueError:
             form_date = ""
-        return person, code, form_date
+        return person, code, form_date, raw_code if raw_code and not code else None
+
+    def as_typed(fields, bad_code: str, form_date: str) -> dict:
+        """The page's data as it was typed, to show it again after a refused form code."""
+        return {"form_code": bad_code, "form_date": form_date,
+                "fields": [replace(f, value=v) for f, v in zip(fields, posted_values(fields), strict=True)]}
+
+    def code_problem(bad_code: str) -> str:
+        return f"“{bad_code}” is not a form code. It looks like SV 4 or Y 77; leave it empty if you don't know it. Nothing was saved yet."
 
     @app.post("/scan/job/<job_id>/save")
     def scan_save(job_id: str):
         job = jobs.get(job_id)
         if not job or job.status != "done":
             abort(404)
-        person, code, form_date = posted_head()
+        person, code, form_date, bad_code = posted_head()
         r = job.result
+        if bad_code:
+            return review_page(job, rel(f"scan/job/{job_id}/save"), data=as_typed(r.fields, bad_code, form_date), person=person,
+                               problem=code_problem(bad_code), status=400,
+                               used=[a for a in SCAN_ATTRS if request.form.get(f"use_{a}") == "on"])
         values = posted_values(r.fields)
         fields = [Field(f.name, f.label, f.kind, f.page, v, f.unsure and v == f.value)
                   for f, v in zip(r.fields, values, strict=True)]
@@ -855,7 +885,7 @@ def create_app(
 
     def stored_data(a) -> dict:
         return {"id": a.id, "form_code": a.form_code, "form_version": a.form_version, "language": a.language,
-                "form_date": a.form_date, "fields": a.fields, "originals": a.originals}
+                "form_date": a.form_date, "fields": a.fields, "originals": a.originals, "status": a.status}
 
     @app.route("/applications/<int:app_id>", methods=["GET", "POST"])
     def application(app_id: int):
@@ -863,14 +893,49 @@ def create_app(
         if not a:
             abort(404)
         if request.method == "POST":
-            person, code, form_date = posted_head()
+            person, code, form_date, bad_code = posted_head()
+            if bad_code:
+                return application_page("stored", {**stored_data(a), **as_typed(a.fields, bad_code, form_date)}, person, [], [],
+                                        f"{app_id}", status=400, problem=code_problem(bad_code))
             store.update(app_id, profile_id=person, form_code=code, form_date=form_date, values=posted_values(a.fields))
-            return redirect(f"{app_id}?saved=1")
-        filled = request.args.get("filled", "")
+            return redirect(f"{app_id}?saved={make_pdf(app_id) if request.form.get('then') == 'pdf' else '1'}")
+        filled = request.args.get("filled", "") or a.pdf
         filled = filled if FILLED_RE.fullmatch(filled) and (filled_dir / filled).is_file() else None
         return application_page("stored", stored_data(a), a.profile_id, [], [], f"{app_id}",
                                 saved=request.args.get("saved"), filled=filled,
                                 profile_updated=request.args.get("profile") == "1")
+
+    def make_pdf(app_id: int) -> str:
+        """Fill the form with this application's saved answers; returns what to tell the person."""
+        a = store.get(app_id)
+        entry = entry_for(a.form_code) if a.form_code else None
+        if entry is None or not a.fields:
+            return "mismatch"
+        lang = entry.language_for(a.language)
+        try:
+            blank = cached_blank(entry, lang)
+            fitted = fit_same_form(a.fields, form_widgets(blank))
+            if fitted is None:
+                return "mismatch"
+            values, left_out = fitted
+            name = f"{entry.code}-{uuid.uuid4().hex}.pdf"
+            fill_sealed(blank, {}, Profile(), name, extra=values)
+        except (ValueError, OSError, *BAD_PDF) as exc:
+            LOG.warning("PDF of a saved %s could not be made: %s", entry.code, type(exc).__name__)
+            return "nopdf"
+        store.set_pdf(app_id, name)
+        return "partial" if left_out else "pdf"
+
+    @app.post("/applications/<int:app_id>/status")
+    def application_status(app_id: int):
+        status = request.form.get("status", "")
+        if status not in STATUSES:
+            abort(400)
+        try:
+            store.set_status(app_id, status)
+        except KeyError:
+            abort(404)
+        return redirect(f"../{app_id}")
 
     @app.post("/applications/<int:app_id>/delete")
     def application_delete(app_id: int):
@@ -898,7 +963,9 @@ def create_app(
             raise ToolError(f"Could not download or read {display_code(entry.code)} from kela.fi.") from None
         prof = profiles.load(pid)
         name = f"{entry.code}-{uuid.uuid4().hex}.pdf"
-        fill_sealed(blank, with_copies({g.field: g.attr for g in guesses if g.attr}, blank), prof, name)
+        mapping = field_map(guesses, blank)
+        fill_sealed(blank, mapping, prof, name)
+        record_filled(pid, entry.code, lang, blank, mapping, prof, None, name)
         used = [g for g in guesses if g.attr]
         return {
             "form": entry.code, "language": lang,
@@ -906,6 +973,7 @@ def create_app(
             "needs_input": [for_claude(g.label or g.field) for g in used if not getattr(prof, g.attr, "")],
             "other_fields_left_blank": len(guesses) - len(used),
             "download": f"download/{name}",
+            "where": "Saved as a draft. In Kela helper it is listed on Home (with that person chosen) and on their Profile page.",
             "note": "Fields are matched by their printed label and can be wrong. The person must check the PDF before using it.",
         }
 

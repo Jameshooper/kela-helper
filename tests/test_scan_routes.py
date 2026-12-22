@@ -235,3 +235,13 @@ def test_deleting_person_discards_their_pending_upload(tmp_path):
     url = job_url(upload(client))
     client.post(f"profiles/{pid_of(tmp_path, 'Anna')}/delete")
     assert client.get(url).status_code == 404
+
+
+def test_unknown_form_code_on_review_keeps_the_upload_and_what_was_typed(tmp_path):
+    client, _ = client_with(tmp_path)
+    url = job_url(upload(client))
+    r = save(client, url, form_code="hmm", v1="typed", use_email="on")
+    html = r.get_data(as_text=True)
+    assert r.status_code == 400 and 'value="typed"' in html and re.search(r'name="use_email" checked', html)
+    assert f'action="../../../{url}/save"' in html and store(tmp_path).list_for("me") == []
+    assert client.get(url).status_code == 200
