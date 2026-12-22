@@ -119,6 +119,9 @@
   .field-row .badge{margin-left:.5rem;background:var(--warn-bg);color:var(--warn-fg)}
   .filter-on .field-row.empty{display:none}
   .form-link{width:100%;margin:0 0 1rem}
+  dialog{border:0;border-radius:var(--radius);background:var(--surface);color:var(--fg);max-width:24rem;width:calc(100% - 2rem);margin-top:12vh}
+  dialog .btn{width:100%}dialog .btn:not(.btn-quiet){background:var(--btn);border-color:var(--btn);color:#fff}
+  dialog::backdrop{background:rgba(0,0,0,.5)}
   .row-action{margin-left:auto}.row-action button{margin-top:0}
   details summary{cursor:pointer;color:var(--link);min-height:44px;display:flex;align-items:center}
 </style>
@@ -131,7 +134,15 @@
   <a href="{{ root or "./" }}"{% if nav_page == "home" %} aria-current="page"{% endif %}>{{ icon("home") }}<span>Home</span></a>
   <a href="{{ root }}forms"{% if nav_page == "forms" %} aria-current="page"{% endif %}>{{ icon("forms") }}<span>Forms</span></a>
   <a href="{{ root }}profile"{% if nav_page == "profile" %} aria-current="page"{% endif %}>{{ icon("profile") }}<span>Profile</span></a>
-</nav></header>{% endblock %}
+</nav></header>
+<dialog id="unlock-box" aria-labelledby="unlock-title"><form method="post" action="{{ root }}unlock"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+  <p id="unlock-title"><strong>Kela helper has locked</strong></p>
+  <p>Enter your PIN to carry on. What you typed is still on the page.</p>
+  <p class="error" id="unlock-error" role="alert" hidden></p>
+  <label for="unlock-pin">PIN</label>
+  <input type="password" id="unlock-pin" name="pin" inputmode="numeric" autocomplete="current-password" required>
+  <button class="btn">Unlock</button>
+  <button type="button" class="btn btn-quiet" id="unlock-cancel">Not now</button></form></dialog>{% endblock %}
 <main>
 <h1>{% block heading %}Kela helper{% endblock %}</h1>
 {% block body %}{% endblock %}

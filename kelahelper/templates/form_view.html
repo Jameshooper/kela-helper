@@ -33,7 +33,7 @@
 <p class="muted">For {{ who }}. Tap a blue box to answer it. Answers are saved as you go. <a href="{{ root }}applications/{{ a.id }}">Show as a list</a></p>
 <noscript><p class="warn">Tapping boxes needs JavaScript. Use the list instead.</p></noscript>
 {% if gone %}<p class="warn">Kela has changed this form: {{ gone }} saved answer{{ "s" if gone != 1 }} {{ "have" if gone != 1 else "has" }} no box on it any more and will not be in the PDF. See the list for what {{ "they say" if gone != 1 else "it says" }}.</p>{% endif %}
-<div id="pages" data-save="{{ root }}applications/{{ a.id }}/answers" data-unlock="{{ root }}unlock" data-csrf="{{ csrf_token }}">
+<div id="pages" data-save="{{ root }}applications/{{ a.id }}/answers" data-csrf="{{ csrf_token }}">
 {% for p in pages %}
 <div class="page" data-w="{{ p.width }}" data-h="{{ p.height }}" data-page="{{ p.number }}" style="aspect-ratio:{{ p.width }}/{{ p.height }}">
   <img src="{{ root }}forms/{{ entry.code }}/pages/{{ p.number }}.png?lang={{ lang }}&amp;v={{ version }}" alt="Page {{ p.number }}" {% if not loop.first %}loading="lazy"{% endif %}>

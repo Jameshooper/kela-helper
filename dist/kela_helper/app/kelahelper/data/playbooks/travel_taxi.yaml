@@ -5,7 +5,6 @@ last_checked: 2026-12-19
 source_urls:
   - https://www.kela.fi/travel-costs
   - https://www.kela.fi/transport-by-taxi
-  - https://www.kela.fi/reimbursements-of-travel-costs-how-to-claim
 forms: [SV 4, SV 67]
 routes:
   taxi: Book through the regional Kela taxi number before the trip; the driver applies the reimbursement; you pay a copayment of at most EUR 25 per one-way trip. A taxi cannot be reimbursed after the trip.

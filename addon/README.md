@@ -13,7 +13,7 @@ Data: everything personal in the add-on's `/data` is encrypted (see below). That
 ## Encryption
 - Profiles, saved applications, kept photos, pending uploads, filled forms and the deadlines list are encrypted (AES-256-GCM) with one data key. The key is stored only in `keys.json`, locked by your PIN, by a recovery code and by the Claude token, so a copy of the files or a backup shows nothing without one of them.
 - After updating, the first PIN you enter encrypts what is already saved and shows a **recovery code**, once. Write it down: if you forget your PIN, "Forgot PIN?" on the PIN page takes the code and lets you choose a new PIN. A new code can be made on the Connect Claude page (the old one stops working).
-- The app locks after 15 minutes without use, when the add-on restarts, and when you tap **Lock now** on Home. **Change PIN** is on Home too.
+- The app locks after 15 minutes without use, when the add-on restarts, and when you tap **Lock now** on Home. **Change PIN** is on Home too. Typing counts as use. If it locks while a page is open, the PIN is asked on that page when you save, so what you typed is kept.
 - Each encrypted file is bound to its own name, so files cannot be swapped with one another.
 - Keep `keys.json` with your backups. Without it the data cannot be opened, and the app says so instead of starting over.
 - Claude: making a token asks for your PIN. The token opens the data by itself, so Claude's tools keep working while the app is locked. **Disconnect Claude** on the Connect Claude page stops the token at once. Claude sees profiles as "Profile 1", "Profile 2" unless you tick "Show profile names to Claude".

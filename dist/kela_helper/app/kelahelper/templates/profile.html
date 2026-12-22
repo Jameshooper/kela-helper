@@ -15,7 +15,7 @@
 {% if saved %}<p class="note" role="status">Saved.</p>{% endif %}
 {% if notice == "name" %}<p class="warn">Please give the new profile a name.</p>{% elif notice == "last" %}<p class="warn">The last profile cannot be deleted.</p>{% endif %}
 <p class="muted">Stored only on this server, encrypted. Used to pre-fill Kela forms.</p>
-<form method="post"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+<form method="post" data-keep><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="profile" value="{{ active }}">
   <section class="card">
     <p class="group-title">Name and ID</p>
     <label for="first_name">First name</label><input type="text" id="first_name" name="first_name" value="{{ p.first_name }}" autocomplete="given-name">

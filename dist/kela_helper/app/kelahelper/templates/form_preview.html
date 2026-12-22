@@ -40,6 +40,6 @@
 {% if previous %}
 <div class="note"><label class="check"><input type="checkbox" name="use_previous" form="fill" checked> Also using your {{ previous.code }} of {{ previous.date | nicedate if previous.date else "an unknown date" }} ({{ previous.answers }} answer{{ "s" if previous.answers != 1 }}, {{ previous.ticks }} tick{{ "s" if previous.ticks != 1 }}; dates and sums are left blank)</label></div>
 {% endif %}
-<form method="post" action="{{ root }}forms/{{ entry.code }}/fill" id="fill"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="profile" value="{{ active }}"><button class="btn btn-primary">Fill in and save</button></form>
+<form method="post" action="{{ root }}forms/{{ entry.code }}/fill" id="fill" data-keep><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="lang" value="{{ lang }}"><input type="hidden" name="profile" value="{{ active }}"><button class="btn btn-primary">Fill in and save</button></form>
 {% endif %}
 {% endblock %}

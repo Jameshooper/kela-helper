@@ -22,6 +22,8 @@ from flask.sessions import SecureCookieSessionInterface
 from pdfminer.psexceptions import PSException
 from pypdf.errors import PyPdfError
 
+from werkzeug.exceptions import HTTPException
+
 from kelahelper import mcpserver
 from kelahelper.applications import STATUSES, ApplicationStore, Field
 from kelahelper.auth import (MIN_PIN, attempt_succeeded, begin_attempt, check_new_pin, drop_legacy_hash, legacy_verify,
@@ -64,6 +66,17 @@ PROFILE_LABELS = {"last_name": "Last name", "first_name": "First name", "persona
 FILLED_RE = re.compile(r"[A-Z]{1,5}\d{1,4}-[0-9a-f]{32}\.pdf")
 ANSWER_RE = re.compile(r"([vc])(\d{1,5})")
 MAX_ANSWER = 2000
+MAX_UPLOAD_MB = 40
+# pages to come back to after unlocking (not pictures, downloads or what a page's script asks for)
+RETURN_TO = {"profile", "scan", "scan_job", "application", "application_form", "forms_search", "form_preview", "mcp_token"}
+RETURN_RE = re.compile(r"/[A-Za-z0-9_][A-Za-z0-9_/?=&.%+-]{0,300}")
+ERROR_PAGES = {
+    400: ("That did not work", "Something on the page was missing or not valid, so nothing was changed. Go back and try again."),
+    403: ("Not allowed", "This cannot be opened from here."),
+    404: ("Not found", "This page does not exist. It may have been deleted, or an upload may have been cleared after 24 hours."),
+    413: ("Too large", f"What you sent is too large. Uploads can be up to {MAX_UPLOAD_MB} MB in all. Try fewer or smaller photos."),
+    502: ("Kela's site did not answer", "The form could not be fetched from kela.fi. Try again in a moment."),
+}
 MODES = ("taxi", "own_car", "public")
 PROVIDERS = ("public", "private")
 
@@ -163,8 +176,8 @@ def create_app(
     app = Flask(__name__)
     app.secret_key = session_secret(data_dir)
     app.session_interface = KelaSessionInterface(trusted_proxy)
-    app.config["MAX_CONTENT_LENGTH"] = 40 * 1024 * 1024
-    open_endpoints = {"unlock", "setup_pin", "forgot_pin", "manifest", "static", "mcp_endpoint"}
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_MB * 1024 * 1024
+    open_endpoints = {"unlock", "setup_pin", "forgot_pin", "manifest", "static", "mcp_endpoint", "session_state"}
     LOCKED_MSG = "Wrong PIN, or too many tries: wait 15 minutes and try again."
     MIGRATE_MSG = "Could not finish encrypting your saved data. Nothing was lost; please try again."
     NO_KEYS_MSG = ("Your saved data is encrypted, but its key file (keys.json) is missing, so it cannot be opened. "
@@ -196,6 +209,7 @@ def create_app(
 
     app.jinja_env.globals["display_code"] = display_code
     app.jinja_env.globals["min_pin"] = MIN_PIN
+    app.jinja_env.globals["max_upload_mb"] = MAX_UPLOAD_MB
 
     @app.template_filter("nicedate")
     def nicedate(iso: str) -> str:
@@ -233,13 +247,26 @@ def create_app(
             return redirect(rel("setup-pin"))
         sealer = vault.sealer(session.get("epoch"))
         if sealer is None:  # never unlocked, idle-locked, or the add-on restarted
-            keep = session.get("csrf")
+            keep = {k: session[k] for k in ("csrf", "profile", "next") if session.get(k)}
             session.clear()
-            if keep:
-                session["csrf"] = keep
+            session.update(keep)
+            if request.endpoint in RETURN_TO:
+                back = request.full_path.rstrip("?") if request.method == "GET" else request.path
+                session["next"] = back if RETURN_RE.fullmatch(back) else ""
+            elif request.endpoint == "home":
+                session.pop("next", None)
             return redirect(rel("unlock"))
         g.sealer = sealer
         return None
+
+    @app.errorhandler(HTTPException)
+    def error_page(exc: HTTPException):
+        """Say what happened, with the app's navigation: the home-screen app has no back button."""
+        if exc.code is None or exc.code < 400 or request.path == "/mcp":
+            return exc
+        title, text = ERROR_PAGES.get(exc.code, ERROR_PAGES[400] if exc.code < 500 else
+                                      ("Something went wrong", "Kela helper could not finish that. What you saved earlier is still there."))
+        return render_template("error.html", title=title, text=text), exc.code
 
     @app.after_request
     def headers(resp):
@@ -262,6 +289,12 @@ def create_app(
             session["profile"] = keep
         session["epoch"] = vault.open(key)
         g.sealer = vault.current()
+
+    @app.get("/session")
+    def session_state():
+        """For the page's script: is the app open, and the token to post with. Asking counts as using the app."""
+        is_open = pin_is_set(data_dir) and vault.sealer(session.get("epoch")) is not None
+        return {"open": is_open, "csrf": csrf()["csrf_token"]}
 
     def recovery_page(code: str):
         return render_template("recovery_code.html", code=code)
@@ -305,36 +338,44 @@ def create_app(
     def unlock():
         if request.method == "GET":
             return render_template("unlock.html", error=None)
+        in_page = request.accept_mimetypes.best == "application/json"  # unlocking without leaving a page
+
+        def refuse(error: str, status: int):
+            return ({"open": False, "error": error} if in_page else render_template("unlock.html", error=error)), status
+
         pin = request.form.get("pin", "")
         who, direct = client()
         try:
             if not keys_exist(data_dir):  # first unlock after updating from 0.2: its PIN hash is still there
                 if sealed_data_exists(data_dir):  # keys.json lost: never start a new key over sealed data
-                    return render_template("unlock.html", error=NO_KEYS_MSG), 500
+                    return refuse(NO_KEYS_MSG, 500)
                 if not begin_attempt(data_dir, who, direct, now()) or not legacy_verify(data_dir, pin):
-                    return render_template("unlock.html", error=LOCKED_MSG), 401
+                    return refuse(LOCKED_MSG, 401)
                 attempt_succeeded(data_dir, who, direct, now())
                 create_keys(data_dir, pin)  # its code is shown below
                 key = unwrap_pin(data_dir, pin)
             else:
                 key = check_pin(pin)
         except KeysUnreadable:
-            return render_template("unlock.html", error=BAD_KEYS_MSG), 500
+            return refuse(BAD_KEYS_MSG, 500)
         if key is None:
-            return render_template("unlock.html", error=LOCKED_MSG), 401
+            return refuse(LOCKED_MSG, 401)
         drop_legacy_hash(data_dir)
         try:  # seal what older versions left (or finish a run that was cut short) before unlocking
             encrypt_existing(data_dir, Sealer(key))
         except Exception as exc:  # noqa: BLE001 - stay locked rather than open a half-converted store
             LOG.warning("migration did not finish: %s", type(exc).__name__)
-            return render_template("unlock.html", error=MIGRATE_MSG), 500
+            return refuse(MIGRATE_MSG, 500)
+        back = session.get("next", "")
         open_vault(key)
         session["short_pin"] = len(pin) < MIN_PIN
+        if in_page:  # a recovery code not yet shown waits for the next ordinary unlock
+            return {"open": True, "csrf": session["csrf"]}
         if recovery_pending(data_dir):  # never shown yet (new key, or the first unlock was cut short)
             code = new_recovery(data_dir, key)
             mark_recovery_shown(data_dir)
             return recovery_page(code)
-        return redirect("./")
+        return redirect("./" + back.lstrip("/"))
 
     @app.route("/forgot-pin", methods=["GET", "POST"])
     def forgot_pin():
@@ -419,6 +460,7 @@ def create_app(
         return render_template("home.html", due=upcoming, soon=soon, profiles=profiles.list(), active=active_id(),
                                short_pin=session.get("short_pin"), tracked=request.args.get("tracked"),
                                integration=integration_notice(), titles=form_titles,
+                               waiting=jobs.waiting(active_id()),
                                drafts=[a for a in store.list_for(active_id()) if a.status == "draft"])
 
     @app.post("/integration-notice/dismiss")
@@ -428,17 +470,18 @@ def create_app(
 
     @app.route("/profile", methods=["GET", "POST"])
     def profile():
-        p, problem = profiles.load(active_id()), None
+        pid = chosen_profile(request.form.get("profile"))  # the person the page was showing
+        p, problem = profiles.load(pid), None
         if request.method == "POST":
             old, p = p, Profile(**{k: request.form.get(k, "").strip()[:200] for k in Profile.__dataclass_fields__})
             bad = [PROFILE_LABELS[k] for k in PROFILE_LABELS
                    if getattr(p, k) != getattr(old, k) and not detail_ok(k, getattr(p, k))]
             if not bad:
-                profiles.save(active_id(), p)
+                profiles.save(pid, p)
                 return redirect("profile?saved=1")
             problem = "Please check: " + ", ".join(bad) + ". Nothing was saved."
-        return render_template("profile.html", p=p, problem=problem, profiles=profiles.list(), active=active_id(),
-                               apps=store.list_for(active_id()), titles=form_titles,
+        return render_template("profile.html", p=p, problem=problem, profiles=profiles.list(), active=pid,
+                               apps=store.list_for(pid), titles=form_titles,
                                saved=request.args.get("saved"), notice=request.args.get("notice")), 400 if problem else 200
 
     @app.post("/profiles/select")
@@ -790,7 +833,7 @@ def create_app(
         label = dict(profiles.list()).get(active_id(), "")
         options = [form_label(e) for e in form_index.forms]
         return render_template("scan.html", error=error, who=label, profiles=profiles.list(), active=active_id(),
-                               form=form, lang=lang, options=options), status
+                               form=form, lang=lang, options=options, waiting=jobs.waiting(active_id())), status
 
     @app.route("/scan", methods=["GET", "POST"])
     def scan():
@@ -799,6 +842,7 @@ def create_app(
             entry = form_index.get(request.args.get("form", ""))
             lang = lang_arg(request.args.get("lang"))
             return scan_page(form=form_label(entry) if entry else "", lang=lang)
+        pid = chosen_profile(request.form.get("profile"))
         lang = lang_arg(request.form.get("lang"))
         form = request.form.get("form", "").strip()[:200]
         uploads = [(f.filename or "", f.read()) for f in request.files.getlist("file") if f and f.filename]
@@ -810,7 +854,7 @@ def create_app(
             if not entry:
                 return scan_page("Unknown form. Pick one from the list or leave it empty.", form, lang, 400)
             hint = (entry.code, entry.language_for(lang))
-        job_id = jobs.start(active_id(), uploads, keep=request.form.get("keep") == "on", form_hint=hint)
+        job_id = jobs.start(pid, uploads, keep=request.form.get("keep") == "on", form_hint=hint)
         return redirect(f"scan/job/{job_id}")
 
     def application_page(mode, app_data, person, notes, candidates, action, status=200, saved=False, filled=None,
@@ -1170,10 +1214,11 @@ def create_app(
     def track():
         try:
             paid_on = date.fromisoformat(request.form.get("paid_on", "").strip())
-        except ValueError:
+            deadline = claim_deadline(paid_on)
+        except (ValueError, OverflowError):  # not a date, or one with no deadline after it
             abort(400)
         benefit = re.sub(r"[^a-z0-9]", "", request.form.get("benefit_id", "sv4").lower())[:20] or "sv4"
-        tracker.add(benefit, paid_on, claim_deadline(paid_on))
+        tracker.add(benefit, paid_on, deadline)
         return redirect("./?tracked=1")
 
     @app.post("/track/<int:rid>/delete")

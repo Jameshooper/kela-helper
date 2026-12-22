@@ -14,7 +14,7 @@
 {% for n in notes %}<p class="warn">{{ n }}</p>{% endfor %}
 {% if mode == "review" %}<p class="muted">Nothing is saved yet. Check each value against your paper copy, fix or fill anything, then save.</p>{% endif %}
 {% if mode == "stored" and groups and a.form_code %}<a class="btn btn-primary form-link" href="{{ a.id }}/form">Answer on the form</a>{% endif %}
-<form method="post" action="{{ action }}" id="app-form"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+<form method="post" action="{{ action }}" id="app-form" data-keep><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <section class="card">
     <p class="group-title">Form</p>
     <label for="form_code">Form code</label>
