@@ -1,7 +1,17 @@
 {% extends "base.html" %}
 {% set nav_page = "profile" if mode == "stored" else None %}
 {% block heading %}{% if a.form_code %}<span class="badge">{{ display_code(a.form_code) }}</span> {{ entry.title(a.language) if entry else "" }}{% else %}Check what was read{% endif %}{% endblock %}
+{% block head %}{% if pictures %}<style>
+  .pictures img{display:block;width:100%;border-radius:6px;margin-bottom:.75rem;background:#fff}
+  @media (min-width:1000px){
+    main{max-width:92rem}
+    .side-by-side{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:1.5rem;align-items:start}
+    .pictures{position:sticky;top:4.5rem;max-height:calc(100vh - 5.5rem);overflow:auto}
+  }
+</style>{% endif %}{% endblock %}
 {% block body %}
+{% if pictures %}<div class="side-by-side"><details class="card pictures" data-open-wide><summary>{{ "Picture" if pictures|length == 1 else "Pictures" }} of the paper form</summary>
+{% for u in pictures %}<a href="{{ root }}{{ u }}" target="_blank" rel="noopener"><img src="{{ root }}{{ u }}" alt="Page {{ loop.index }} of the paper form" loading="lazy"></a>{% endfor %}</details><div>{% endif %}
 {% if problem %}<p class="warn" role="alert">{{ problem }}</p>{% endif %}
 {% if saved == "mismatch" %}<p class="warn" role="alert">Your answers are saved, but no PDF was made: they do not match the questions on Kela's current form with this code. Check the form code.</p>
 {% elif saved == "nopdf" %}<p class="warn" role="alert">Your answers are saved, but the PDF could not be made. Kela's site may be unavailable; please try again.</p>
@@ -64,4 +74,5 @@
 <form method="post" action="{{ a.id }}/status"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="status" value="{{ "draft" if a.status == "sent" else "sent" }}"><button class="btn">{{ "Mark as not sent" if a.status == "sent" else "Mark as sent" }}</button></form>
 <form method="post" action="{{ a.id }}/delete" data-confirm="Delete this saved application?"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet">Delete this application</button></form>
 {% endif %}
+{% if pictures %}</div></div>{% endif %}
 {% endblock %}

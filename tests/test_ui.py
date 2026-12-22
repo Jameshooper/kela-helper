@@ -2,7 +2,7 @@ import re
 
 from conftest import app_store, make_client, pid_of, profile_store, sealer_for
 
-PAGES = ["/", "forms", "forms?q=matkakorvaus", "forms?q=seepra", "profile", "scan", "mcp-token", "travel"]
+PAGES = ["/", "forms", "forms?q=matkakorvaus", "forms?q=seepra", "profile", "scan", "photos", "mcp-token", "travel"]
 
 
 def test_every_page_has_exactly_one_h1(tmp_path):
@@ -27,15 +27,17 @@ def test_no_absolute_links_and_no_outside_assets(tmp_path):
     for p in PAGES:
         html = client.get(p).get_data(as_text=True)
         assert not re.search(r'(href|action|src)="/', html), p
-        assert re.findall(r'<script[^>]*>', html) == ['<script src="static/app.js" defer>'], p
+        own = ["photos.js"] if p == "photos" else []
+        assert sorted(re.findall(r'<script src="static/([^"]+)" defer>', html)) == ["app.js", *own], p
+        assert len(re.findall(r'<script', html)) == 1 + len(own), p
         assert 'rel="stylesheet"' not in html and " on" + "change=" not in html and " on" + "submit=" not in html, p
 
 
-def test_home_shows_four_task_tiles(tmp_path):
+def test_home_shows_its_task_tiles(tmp_path):
     client, _ = make_client(tmp_path)
     html = client.get("/").get_data(as_text=True)
     tiles = re.findall(r'<a class="tile" href="([^"]+)"', html)
-    assert tiles == ["forms", "scan", "profile", "mcp-token"]
+    assert tiles == ["forms", "photos", "scan", "profile", "mcp-token"]
 
 
 def test_search_results_are_rows_with_code_badges(tmp_path):

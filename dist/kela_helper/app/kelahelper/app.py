@@ -46,6 +46,7 @@ from kelahelper.pdffill import fill_form
 from kelahelper.playbooks import is_stale, load_playbook
 from kelahelper.profile import Profile
 from kelahelper.profiles import ProfileStore
+from kelahelper.photos import Photos
 from kelahelper.reader import display_code, read_application
 from kelahelper.scan import EMAIL_RE, PHONE_RE, valid_iban, valid_pid
 from kelahelper.tracker import Tracker, claim_deadline
@@ -68,7 +69,7 @@ ANSWER_RE = re.compile(r"([vc])(\d{1,5})")
 MAX_ANSWER = 2000
 MAX_UPLOAD_MB = 40
 # pages to come back to after unlocking (not pictures, downloads or what a page's script asks for)
-RETURN_TO = {"profile", "scan", "scan_job", "application", "application_form", "forms_search", "form_preview", "mcp_token"}
+RETURN_TO = {"profile", "scan", "photos_page", "scan_job", "application", "application_form", "forms_search", "form_preview", "mcp_token"}
 RETURN_RE = re.compile(r"/[A-Za-z0-9_][A-Za-z0-9_/?=&.%+-]{0,300}")
 ERROR_PAGES = {
     400: ("That did not work", "Something on the page was missing or not valid, so nothing was changed. Go back and try again."),
@@ -460,7 +461,7 @@ def create_app(
         return render_template("home.html", due=upcoming, soon=soon, profiles=profiles.list(), active=active_id(),
                                short_pin=session.get("short_pin"), tracked=request.args.get("tracked"),
                                integration=integration_notice(), titles=form_titles,
-                               waiting=jobs.waiting(active_id()),
+                               waiting=jobs.waiting(active_id()), photo_pages=len(photos.pages(active_id())),
                                drafts=[a for a in store.list_for(active_id()) if a.status == "draft"])
 
     @app.post("/integration-notice/dismiss")
@@ -490,7 +491,7 @@ def create_app(
         if profiles.has(pid):
             session["profile"] = pid
         nxt = request.form.get("next", "profile")
-        return redirect(rel(nxt if nxt in ("", "profile", "scan") else "profile"))
+        return redirect(rel(nxt if nxt in ("", "profile", "scan", "photos") else "profile"))
 
     @app.post("/profiles/new")
     def profiles_new():
@@ -506,6 +507,7 @@ def create_app(
             profiles.delete(pid)
             store.delete_for_profile(pid)
             jobs.discard_for_profile(pid)
+            photos.discard(pid)
         except KeyError:
             abort(404)
         except ValueError:
@@ -825,6 +827,7 @@ def create_app(
                     reader or (lambda files, hint: read_application(files, form_index, blank_for, form_hint=hint)),
                     current_sealer, background=background_reads)
     MAX_FILES = 6
+    photos = Photos(data_dir / "photos", current_sealer)
 
     def form_label(entry: FormEntry, lang: str = "fi") -> str:
         return f"{display_code(entry.code)} – {entry.title(lang)}"
@@ -833,7 +836,84 @@ def create_app(
         label = dict(profiles.list()).get(active_id(), "")
         options = [form_label(e) for e in form_index.forms]
         return render_template("scan.html", error=error, who=label, profiles=profiles.list(), active=active_id(),
-                               form=form, lang=lang, options=options, waiting=jobs.waiting(active_id())), status
+                               form=form, lang=lang, options=options, waiting=jobs.waiting(active_id()),
+                               photo_pages=len(photos.pages(active_id()))), status
+
+    UNKNOWN_FORM = "Unknown form. Pick one from the list or leave it empty."
+
+    def form_hint(form: str, lang: str) -> tuple[str, str] | None:
+        """(code, language) of the form picked for an upload, None if left empty; LookupError if there is no such form."""
+        if not form:
+            return None
+        entry = form_index.get(re.split(r"\s+[–-]\s+", form, maxsplit=1)[0])
+        if not entry:
+            raise LookupError(form)
+        return entry.code, entry.language_for(lang)
+
+    def private_picture(data: bytes):
+        resp = send_file(BytesIO(data), mimetype="image/png" if data.startswith(b"\x89PNG") else "image/jpeg")
+        resp.headers["Cache-Control"] = "no-store"  # someone's papers: not left behind in the browser
+        return resp
+
+    def photos_view(pid: str, error=None, form="", lang="fi", status=200):
+        return render_template("photos.html", error=error, who=dict(profiles.list()).get(pid, ""), profiles=profiles.list(),
+                               active=pid, pages=photos.pages(pid), form=form, lang=lang,
+                               options=[form_label(e) for e in form_index.forms]), status
+
+    @app.get("/photos")
+    def photos_page():
+        return photos_view(active_id())
+
+    @app.post("/photos/add")
+    def photos_add():
+        pid = chosen_profile(request.form.get("profile"))
+        as_json = request.accept_mimetypes.best == "application/json"
+        error, count = None, 0
+        shots = [f for f in request.files.getlist("file") if f and f.filename]
+        try:
+            for f in shots:
+                count = photos.add(pid, f.read())
+            if not shots:
+                error = "Please take or choose a photo."
+        except ValueError as exc:
+            error = str(exc)
+        if as_json:
+            return ({"ok": False, "error": error}, 400) if error else {"ok": True, "pages": count}
+        return photos_view(pid, error, status=400) if error else redirect("../photos")
+
+    @app.get("/photos/<page_id>.jpg")
+    def photos_picture(page_id: str):
+        data = photos.picture(active_id(), page_id)
+        if data is None:
+            abort(404)
+        return private_picture(data)
+
+    @app.post("/photos/<page_id>/<action>")
+    def photos_change(page_id: str, action: str):
+        if not photos.change(active_id(), page_id, action):
+            abort(404)
+        return redirect("../../photos" + ("" if action == "remove" else f"#p-{page_id}"))
+
+    @app.post("/photos/read")
+    def photos_read():
+        """Hand the cleaned pages over to be read; from then on they are an upload waiting for a check."""
+        pid = chosen_profile(request.form.get("profile"))
+        form, lang = request.form.get("form", "").strip()[:200], lang_arg(request.form.get("lang"))
+        try:
+            hint = form_hint(form, lang)
+        except LookupError:
+            return photos_view(pid, UNKNOWN_FORM, form, lang, 400)
+        pages = photos.cleaned(pid)
+        if not pages:
+            return photos_view(pid, "Take a photo first.", form, lang, 400)
+        job_id = jobs.start(pid, [("photo.jpg", p) for p in pages], keep=request.form.get("keep") == "on", form_hint=hint)
+        photos.discard(pid)
+        return redirect(f"../scan/job/{job_id}")
+
+    @app.post("/photos/discard")
+    def photos_discard():
+        photos.discard(chosen_profile(request.form.get("profile")))
+        return redirect("../photos")
 
     @app.route("/scan", methods=["GET", "POST"])
     def scan():
@@ -848,17 +928,15 @@ def create_app(
         uploads = [(f.filename or "", f.read()) for f in request.files.getlist("file") if f and f.filename]
         if not uploads or len(uploads) > MAX_FILES or any(ext_for(data) is None for _, data in uploads):
             return scan_page("Please choose PDF, PNG or JPG files (up to 6).", form, lang, 400)
-        hint = None
-        if form:
-            entry = form_index.get(re.split(r"\s+[–-]\s+", form, maxsplit=1)[0])
-            if not entry:
-                return scan_page("Unknown form. Pick one from the list or leave it empty.", form, lang, 400)
-            hint = (entry.code, entry.language_for(lang))
+        try:
+            hint = form_hint(form, lang)
+        except LookupError:
+            return scan_page(UNKNOWN_FORM, form, lang, 400)
         job_id = jobs.start(pid, uploads, keep=request.form.get("keep") == "on", form_hint=hint)
         return redirect(f"scan/job/{job_id}")
 
     def application_page(mode, app_data, person, notes, candidates, action, status=200, saved=False, filled=None,
-                         profile_updated=False, problem=None, used=()):
+                         profile_updated=False, problem=None, used=(), pictures=()):
         entry = form_index.get(app_data["form_code"] or "")
         groups: dict[int, list] = {}
         for i, f in enumerate(app_data["fields"]):
@@ -866,7 +944,7 @@ def create_app(
         return render_template("application.html", mode=mode, a=app_data, entry=entry, person=person,
                                profiles=profiles.list(), notes=notes, candidates=candidates, action=action,
                                groups=sorted(groups.items()), display_code=display_code, saved=saved, filled=filled,
-                               profile_updated=profile_updated, problem=problem, used=used), status
+                               profile_updated=profile_updated, problem=problem, used=used, pictures=pictures), status
 
     def review_page(job, action: str, **typed):
         r = job.result
@@ -875,6 +953,7 @@ def create_app(
         data = {"form_code": r.form_code or "", "form_version": r.form_version, "language": r.language,
                 "form_date": r.form_date, "date_unsure": r.date_unsure, "fields": r.fields, "originals": [], "id": None,
                 "keep": job.keep}
+        typed.setdefault("pictures", [f"scan/job/{job.id}/page/{n}" for n in range(1, len(job.pictures()) + 1)])
         return application_page("review", {**data, **typed.pop("data", {})}, typed.pop("person", person), r.notes, cands, action, **typed)
 
     @app.get("/scan/job/<job_id>")
@@ -885,6 +964,14 @@ def create_app(
         if job.status != "done":
             return render_template("scan_wait.html", job=job)
         return review_page(job, f"{job_id}/save")
+
+    @app.get("/scan/job/<job_id>/page/<int:number>")
+    def scan_job_picture(job_id: str, number: int):
+        job = jobs.get(job_id)
+        data = jobs.picture(job, number) if job else None
+        if data is None:
+            abort(404)
+        return private_picture(data)
 
     def posted_values(fields) -> list[str]:
         out = []
@@ -969,6 +1056,7 @@ def create_app(
         filled = filled if FILLED_RE.fullmatch(filled) and (filled_dir / filled).is_file() else None
         return application_page("stored", stored_data(a), a.profile_id, [], [], f"{app_id}",
                                 saved=request.args.get("saved"), filled=filled,
+                                pictures=[f"applications/{app_id}/original/{o}" for o in a.originals if o.endswith((".jpg", ".png"))],
                                 profile_updated=request.args.get("profile") == "1")
 
     def make_pdf(app_id: int) -> str:

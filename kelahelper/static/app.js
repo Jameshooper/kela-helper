@@ -1,4 +1,7 @@
 // Small page behaviours, kept out of the HTML so the Content-Security-Policy can forbid inline scripts.
+if (window.matchMedia("(min-width:1000px)").matches) {
+  document.querySelectorAll("details[data-open-wide]").forEach(function (d) { d.open = true; });
+}
 document.addEventListener("change", function (e) {
   var t = e.target;
   if (t.hasAttribute("data-autosubmit") && t.form) {

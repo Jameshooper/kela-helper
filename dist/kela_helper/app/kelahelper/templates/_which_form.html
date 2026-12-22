@@ -1,0 +1,7 @@
+  <label for="form">Which form is this?</label>
+  <input type="text" id="form" name="form" list="form-list" value="{{ form }}" placeholder="Recognise it for me" autocomplete="off">
+  <datalist id="form-list">{% for o in options %}<option value="{{ o }}">{% endfor %}</datalist>
+  <div class="seg" role="radiogroup" aria-label="Form language">
+    <label><input type="radio" name="lang" value="fi" {% if lang != 'en' %}checked{% endif %}><span>Suomi</span></label>
+    <label><input type="radio" name="lang" value="en" {% if lang == 'en' %}checked{% endif %}><span>English</span></label>
+  </div>

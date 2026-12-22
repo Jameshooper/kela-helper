@@ -40,6 +40,10 @@ class Job:
     files: list[Path] = field(default_factory=list)
     result: ReadResult | None = None
 
+    def pictures(self) -> list[Path]:
+        """The uploaded pages that are pictures, in order."""
+        return [p for p in self.files if p.suffix in (".jpg", ".png")]
+
     def sealed_files(self) -> list[tuple[str, Path]]:
         """(context, path) of each sealed upload, for ApplicationStore.add."""
         return [(f"jobs/{self.id}/{p.name}", p) for p in self.files]
@@ -142,6 +146,14 @@ class ScanJobs:
         if not self.root.is_dir():
             return []
         return [j for j in (self.get(p.name) for p in self.root.iterdir()) if j]
+
+    def picture(self, job: Job, number: int) -> bytes | None:
+        """Picture `number` (from 1) of an upload."""
+        pages = job.pictures()
+        if not 1 <= number <= len(pages):
+            return None
+        p = pages[number - 1]
+        return self.sealer().open(p.read_bytes(), f"jobs/{job.id}/{p.name}")
 
     def waiting(self, profile_id: str) -> list[Job]:
         """This person's uploads that are still being read or not yet checked, oldest first."""
