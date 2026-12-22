@@ -25,7 +25,7 @@ def fetcher(calls):
 
 
 def save_id(client):
-    client.post("profile", data={"personal_id": "010190-123A", "first_name": "A", "last_name": "B"})
+    client.post("profile", data={"personal_id": "010190-123M", "first_name": "A", "last_name": "B"})
 
 
 def test_search_finds_form_by_name_and_defaults_to_finnish(tmp_path):
@@ -48,7 +48,7 @@ def test_preview_downloads_finnish_form_by_default_and_lists_matches(tmp_path):
     html = client.get("forms/SV4").get_data(as_text=True)
     assert calls == ["https://www.kela.fi/api/benefit-forms/SV4.pdf"]
     assert "Henkilötunnus" in html and "Matkapäivä" not in html and "1 other field" in html
-    assert "will fill" in html and 'name="p_personal_id" value="010190-123A"' in html  # editable before filling
+    assert "will fill" in html and 'name="p_personal_id" value="010190-123M"' in html  # editable before filling
 
 
 def test_preview_english_uses_english_url(tmp_path):
@@ -66,7 +66,7 @@ def test_fill_writes_matched_fields_only(tmp_path):
     out = tmp_path / "o.pdf"
     out.write_bytes(filled_download(client, r))
     f = PdfReader(out).get_fields()
-    assert f["TX 1"].get("/V") == "010190-123A" and not f["TX 2"].get("/V")
+    assert f["TX 1"].get("/V") == "010190-123M" and not f["TX 2"].get("/V")
 
 
 def test_unknown_but_well_formed_code_is_tried_on_kela(tmp_path):
@@ -169,7 +169,7 @@ def test_fill_uses_previous_answers_when_ticked(tmp_path):
     v = _filled(client, tmp_path, use_previous="on")
     assert v["CB 101"] == "/Yes" and v.get("CB 102") in (None, "/Off")
     assert not v.get("TX 103")  # the old signature date is not carried into a new form
-    assert v["TX 101"] == "010190-123A"  # the profile wins over the old answer
+    assert v["TX 101"] == "010190-123M"  # the profile wins over the old answer
 
 
 def test_fill_ignores_previous_when_unticked(tmp_path):
@@ -227,7 +227,7 @@ def test_fill_uses_the_chosen_person_not_the_current_one(tmp_path):
     client, _ = make_client(tmp_path, fetch=_fixture_fetch(tmp_path))
     anna = _two_people(client, tmp_path)
     assert _filled(client, tmp_path, profile=anna)["TX 101"] == "020202A934J"
-    assert _filled(client, tmp_path, profile="me")["TX 101"] == "010190-123A"
+    assert _filled(client, tmp_path, profile="me")["TX 101"] == "010190-123M"
 
 
 def test_previous_answers_follow_the_chosen_person(tmp_path):

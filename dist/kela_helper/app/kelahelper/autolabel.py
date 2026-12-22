@@ -18,14 +18,22 @@ from pypdf import PdfReader
 # profile attribute -> label phrases (folded: lowercase, no accents)
 SYNONYMS: dict[str, list[str]] = {
     "personal_id": ["henkilotunnus", "personal identity code", "personal identification number", "personal id"],
-    "kela_name": ["sukunimi ja etunimet", "sukunimi ja etunimi", "family name and given name", "surname and first name", "nimi", "name"],
-    "phone": ["puhelinnumero", "puhelin", "telephone", "phone"],
-    "email": ["sahkopostiosoite", "sahkoposti", "e-mail", "email"],
-    "iban": ["tilinumero", "bank account", "iban"],
+    "kela_name": ["sukunimi ja etunimet", "sukunimi ja etunimi", "family name and given names", "family name and given name",
+                  "surname and first name", "nimi", "name"],
+    "phone": ["puhelinnumero", "puhelin", "telephone number", "phone number", "telephone", "phone"],
+    "email": ["sahkopostiosoite", "sahkoposti", "e-mail address", "email address", "e-mail", "email"],
+    "iban": ["iban-tilinumero", "tilinumero", "bank account number", "bank account details", "bank account", "iban"],
     "address": ["lahiosoite", "osoite", "street address", "address"],
 }
-# phrases that make a label something else (e.g. a child's or employer's name)
-EXCLUDE = ["lapsen", "child", "tyonantaja", "employer", "puolison", "spouse", "yrityksen", "company", "laakari", "doctor", "avopuoliso", "attendant", "saattaja"]
+# words that may stand beside a phrase without changing whose detail it is. Any other word ("landlord",
+# "työpaikan", "uusi") means the box is for something else, and a blank box is better than a wrong one.
+HARMLESS = frozenset("""
+    ja tai and or of the s hakijan applicant applicants asiakkaan customer customers client clients
+    suomessa in finland suomalainen finnish international tilitiedot maksuosoite syntymaaika date birth
+    personbeteckning telefonnummer e postadress""".split())
+# words that mark a whole row of boxes as someone else's (e.g. a child's or employer's name)
+EXCLUDE = ["lapsen", "child", "tyonantaja", "employer", "puolison", "spouse", "yrityksen", "company", "laakari", "doctor", "avopuoliso", "attendant", "saattaja",
+           "vuokranantaja", "landlord"]
 
 
 def fold(text: str) -> str:
@@ -111,16 +119,30 @@ def nearby_labels(rect, rows, limit: int = 3) -> list[str]:
     return [t for _, t in sorted(found)[:limit]]
 
 
+_PHRASES = sorted(((p, attr) for attr, ps in SYNONYMS.items() for p in ps), key=lambda t: -len(t[0]))
+
+
+def _details_in(label: str) -> tuple[set[str], str]:
+    """(the profile details a label mentions, what is left of the label without them)."""
+    rest, attrs = fold(label), set()
+    for phrase, attr in _PHRASES:  # longest first, so "e-mail address" is not an address
+        rest, n = re.subn(rf"(?<![a-z-]){re.escape(phrase)}(?![a-z-])", " ", rest)
+        if n:
+            attrs.add(attr)
+    return attrs, rest
+
+
+def _is_hint(text: str) -> bool:
+    """An instruction printed between a label and its box, such as "Jos olet muuttamassa, ilmoita uusi osoite."."""
+    return text.startswith("i ") or (text.endswith(".") and len(text.split()) > 3)
+
+
 def match_attr(label: str) -> str | None:
-    f = fold(label)
-    if not f or len(f.split()) > 6 or "," in f or any(e in f for e in EXCLUDE):
+    """The one profile detail a label asks for, or None if it asks for more, or for someone else's."""
+    attrs, rest = _details_in(label)
+    if len(attrs) != 1 or not set(re.findall(r"[^\W\d_]+", rest)) <= HARMLESS:
         return None
-    best, best_len = None, 0
-    for attr, phrases in SYNONYMS.items():
-        for p in phrases:
-            if re.search(rf"(?<![a-z]){re.escape(p)}(?![a-z])", f) and len(p) > best_len:
-                best, best_len = attr, len(p)
-    return best
+    return attrs.pop()
 
 
 def _row_excluded(rect, widgets, rows) -> bool:
@@ -141,7 +163,7 @@ def guess_fields(pdf: Path) -> list[Guess]:
     on_page: dict[int, list] = {}
     for page, _, rect in widgets:
         on_page.setdefault(page, []).append(rect)
-    guesses, used = [], set()
+    guesses, used, own_page = [], set(), None  # the applicant's details are all on one page
     for page, name, rect in widgets:
         labels = nearby_labels(rect, rows.get(page, []))
         label = labels[0] if labels else ""
@@ -151,12 +173,17 @@ def guess_fields(pdf: Path) -> list[Guess]:
             if attr:
                 label = cand
                 break
+            if _details_in(cand)[0] and not _is_hint(cand):  # a detail, but not this person's: a label further away is not this box's
+                break
         if attr and _row_excluded(rect, on_page[page], rows.get(page, [])):
+            attr = None
+        if own_page not in (None, page):  # an employer's, a bank's or a contact person's
             attr = None
         if attr in used:  # first (top-most reading order) widget for an attribute wins
             attr = None
         if attr:
             used.add(attr)
+            own_page = page
         guesses.append(Guess(name, label, attr))
     return guesses
 
@@ -169,10 +196,12 @@ class Widget:
     rect: tuple[float, float, float, float]  # PDF points: x0, y0, x1, y1
     label: str
     on_value: str  # check: its "on" appearance name, e.g. "/1"; text: ""
+    max_len: int = 0  # text: the most characters the box takes; 0 for no limit
+    multiline: bool = False
 
 
 GENERIC_ON = {"/yes", "/on", "/kylla", "/true", "/x"}
-PUSHBUTTON, RADIO = 1 << 16, 1 << 15
+PUSHBUTTON, RADIO, MULTILINE = 1 << 16, 1 << 15, 1 << 12
 
 
 def _all_widgets(pdf: Path):
@@ -217,7 +246,8 @@ def form_widgets(pdf: Path) -> list[Widget]:
     for page, name, ft, ff, rect, annot in _all_widgets(pdf):
         if ft == "/Tx":
             labels = nearby_labels(rect, rows.get(page, []))
-            out.append(Widget(page, name, "text", rect, labels[0] if labels else "", ""))
+            out.append(Widget(page, name, "text", rect, labels[0] if labels else "", "",
+                              int(annot.get("/MaxLen") or 0), bool(ff & MULTILINE)))
             continue
         if ff & (PUSHBUTTON | RADIO):
             continue

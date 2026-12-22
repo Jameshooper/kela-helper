@@ -137,14 +137,14 @@ def test_recovery_code_needs_unlock(tmp_path):
 def test_no_plaintext_after_using_the_app(tmp_path):
     client, app = make_client(tmp_path)
     client.post("profiles/new", data={"label": "Tristan Virtanen"})
-    client.post("profile", data={"first_name": "Tristan", "iban": "FI2112345600000785", "personal_id": "010190-123A"})
+    client.post("profile", data={"first_name": "Tristan", "iban": "FI2112345600000785", "personal_id": "010190-123M"})
     client.post("track", data={"paid_on": "2026-12-01", "benefit_id": "sv4"})
     data = tmp_path / "data"
     for f in data.rglob("*"):
         assert "tristan" not in f.name.lower(), f
         if f.is_file() and f.name not in NOT_SEALED and "forms" not in f.parts:
             raw = f.read_bytes()
-            for secret in (b"Tristan", b"FI2112345600000785", b"010190-123A", b"sv4"):
+            for secret in (b"Tristan", b"FI2112345600000785", b"010190-123M", b"sv4"):
                 assert secret not in raw, (f, secret)
     from flask.sessions import SecureCookieSessionInterface
     cookie = client.get_cookie("kela_helper_session").value

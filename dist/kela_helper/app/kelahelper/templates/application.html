@@ -2,12 +2,18 @@
 {% set nav_page = "profile" if mode == "stored" else None %}
 {% block heading %}{% if a.form_code %}<span class="badge">{{ display_code(a.form_code) }}</span> {{ entry.title(a.language) if entry else "" }}{% else %}Check what was read{% endif %}{% endblock %}
 {% block body %}
-{% if filled %}<div class="note" role="status"><p>Filled in and saved to {{ (profiles|selectattr(0, "equalto", person)|first)[1] }}'s applications{% if profile_updated %}, and the new details were saved to the profile{% endif %}. Check it before you send it to Kela.</p>
+{% if problem %}<p class="warn" role="alert">{{ problem }}</p>{% endif %}
+{% if saved == "mismatch" %}<p class="warn" role="alert">Your answers are saved, but no PDF was made: they do not match the questions on Kela's current form with this code. Check the form code.</p>
+{% elif saved == "nopdf" %}<p class="warn" role="alert">Your answers are saved, but the PDF could not be made. Kela's site may be unavailable; please try again.</p>
+{% elif saved == "partial" %}<p class="warn" role="alert">Kela has changed this form, so some answers did not fit and were left out of the PDF. Check it carefully.</p>{% endif %}
+{% if saved == "noview" %}<p class="warn" role="alert">The form's pages cannot be shown here: Kela's site may be unavailable, or the answers do not match the form with this code. You can answer in the list below.</p>{% endif %}
+{% if filled %}<div class="note" role="status"><p>{% if saved %}The PDF has the answers saved here.{% else %}Filled in and saved to {{ (profiles|selectattr(0, "equalto", person)|first)[1] }}'s applications{% if profile_updated %}, and the new details were saved to the profile{% endif %}.{% endif %} Answer the rest on the form and make the PDF again. Check it before you send it to Kela.</p>
 <a class="btn btn-primary" href="{{ root }}download/{{ filled }}" target="_blank" rel="noopener">Open the filled form</a></div>
 {% endif %}
-{% if saved == "profile" %}<p class="note" role="status">Saved, and the profile was updated.</p>{% elif saved %}<p class="note" role="status">Saved.</p>{% endif %}
+{% if saved == "profile" %}<p class="note" role="status">Saved, and the profile was updated.</p>{% elif saved == "1" %}<p class="note" role="status">Saved.</p>{% endif %}
 {% for n in notes %}<p class="warn">{{ n }}</p>{% endfor %}
 {% if mode == "review" %}<p class="muted">Nothing is saved yet. Check each value against your paper copy, fix or fill anything, then save.</p>{% endif %}
+{% if mode == "stored" and groups and a.form_code %}<a class="btn btn-primary form-link" href="{{ a.id }}/form">Answer on the form</a>{% endif %}
 <form method="post" action="{{ action }}" id="app-form"><input type="hidden" name="csrf" value="{{ csrf_token }}">
   <section class="card">
     <p class="group-title">Form</p>
@@ -30,10 +36,11 @@
     {% for i, f in items %}
     <div class="field-row{% if not f.value and not f.unsure %} empty{% endif %}">
       {% if f.kind == "check" %}
-      <label class="check"><input type="checkbox" name="c{{ i }}" {% if f.value %}checked{% endif %}> {{ f.label or f.name }}{% if f.unsure %}<span class="badge">check this</span>{% endif %}</label>
+      <label class="check"><input type="checkbox" name="c{{ i }}" data-group="{{ f.name.rpartition("|")[0] }}" data-on="{{ f.name }}" {% if f.value %}checked{% endif %}> {{ f.label or f.name }}{% if f.unsure %}<span class="badge">check this</span>{% endif %}</label>
       {% else %}
       <label for="v{{ i }}">{{ f.label or f.name }}{% if f.unsure %}<span class="badge">check this</span>{% endif %}</label>
-      <input type="text" id="v{{ i }}" name="v{{ i }}" value="{{ f.value }}">
+      {% if "\n" in f.value %}<textarea id="v{{ i }}" name="v{{ i }}" rows="3">{{ f.value }}</textarea>
+      {% else %}<input type="text" id="v{{ i }}" name="v{{ i }}" value="{{ f.value }}">{% endif %}
       {% endif %}
     </div>
     {% endfor %}
@@ -44,16 +51,17 @@
     <p class="group-title">Also update profile</p>
     <p class="muted">Tick what to copy into the person's profile.</p>
     {% for attr, label, value in candidates %}
-    <label class="check"><input type="checkbox" name="use_{{ attr }}"> {{ label }}: <strong>{{ value }}</strong></label>
+    <label class="check"><input type="checkbox" name="use_{{ attr }}"{% if attr in used %} checked{% endif %}> {{ label }}: <strong>{{ value }}</strong></label>
     <input type="hidden" name="{{ attr }}" value="{{ value }}">
     {% endfor %}
   </section>
   {% endif %}
-  <div class="sticky-actions"><button class="btn btn-primary">Save</button></div>
+  <div class="sticky-actions">{% if mode == "stored" and groups %}<button class="btn">Save</button> <button class="btn btn-primary" name="then" value="pdf">Save and make the PDF</button>{% else %}<button class="btn btn-primary">Save</button>{% endif %}</div>
 </form>
 {% if mode == "review" %}
 <form method="post" action="{{ action|replace('/save', '/discard') }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet">Discard</button></form>
 {% else %}
+<form method="post" action="{{ a.id }}/status"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="status" value="{{ "draft" if a.status == "sent" else "sent" }}"><button class="btn">{{ "Mark as not sent" if a.status == "sent" else "Mark as sent" }}</button></form>
 <form method="post" action="{{ a.id }}/delete" data-confirm="Delete this saved application?"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button class="btn btn-quiet">Delete this application</button></form>
 {% endif %}
 {% endblock %}

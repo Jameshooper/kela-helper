@@ -15,6 +15,7 @@
   <select id="fill-for" name="profile" data-autosubmit>{% for i, l in profiles %}<option value="{{ i }}" {% if i == active %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
   <noscript><button class="btn">Show</button></noscript>
 </form>
+{% if draft %}<div class="note"><p>There is already a draft of this form for {{ who }}{% if draft.form_date %} from {{ draft.form_date | nicedate }}{% endif %}. <a href="{{ root }}applications/{{ draft.id }}">Continue that draft</a>, or fill in a new one below.</p></div>{% endif %}
 <p>Check these guesses before filling. Anything not listed is left blank for you.</p>
 <ul class="list">
   {% for r in rows %}
@@ -28,7 +29,7 @@
 {% if details %}
 <section class="card">
   <p class="group-title">Details for {{ who }}</p>
-  <p class="muted">Fill in or correct anything here. New details are saved to {{ who }}'s profile when you fill the form.</p>
+  <p class="muted">Fill in or correct anything here. New details are saved to {{ who }}'s profile when you fill the form. If you clear a box, it is left blank on this form only.</p>
   {% for attr, label, value in details %}
   <label for="p_{{ attr }}">{{ label }}</label><input type="text" id="p_{{ attr }}" name="p_{{ attr }}" value="{{ value }}" form="fill" autocomplete="off">
   {% endfor %}

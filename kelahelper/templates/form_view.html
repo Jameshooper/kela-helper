@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set nav_page = "forms" %}
+{% block head %}<style>
+  .page{position:relative;container-type:inline-size;background:#fff;box-shadow:var(--shadow);margin:0 -.5rem 1rem;touch-action:manipulation}
+  .page img{display:block;width:100%;height:100%}
+  .box{all:unset;box-sizing:border-box;position:absolute;overflow:hidden;cursor:pointer;background:rgba(3,169,244,.13);
+    outline:1px solid rgba(2,119,189,.45);color:#0b2a6b;font-family:inherit;font-size:1.65cqw;line-height:1.2;padding:0 .3cqw;
+    display:flex;align-items:center;white-space:pre}
+  .box.multi{align-items:flex-start;white-space:pre-wrap;overflow-wrap:anywhere}
+  .box.check{justify-content:center;padding:0;font-size:2cqw;font-weight:700;line-height:1}
+  .box.unsure{background:rgba(255,193,7,.35);outline-color:#b26a00}
+  .box:focus-visible,.box.now{outline:2px solid #d84315;background:rgba(255,193,7,.25);z-index:1}
+  .panel{position:fixed;top:0;left:0;right:0;z-index:20;background:var(--surface);border-bottom:1px solid var(--border);
+    box-shadow:0 4px 16px rgba(0,0,0,.25);padding:calc(.5rem + env(safe-area-inset-top)) .75rem .75rem}
+  .panel[hidden]{display:none}
+  .panel>div{max-width:44rem;margin:0 auto}
+  .crop{position:relative;height:min(190px,30vh);overflow:hidden;border-radius:8px;background:#fff;margin-bottom:.5rem!important}
+  .crop .page{position:absolute;margin:0;box-shadow:none}
+  .panel textarea{display:block;resize:none;min-height:44px}
+  .panel [hidden]{display:none}
+  .panel .btn{margin-top:0}
+  .tick{width:100%}
+  .moves{display:flex;gap:.5rem;align-items:center;margin-top:.5rem!important}
+  .moves .where{flex:1;text-align:center;font-size:.85rem}
+  .view-actions{display:block}
+  .view-actions .btn{width:100%;margin-top:0}
+  .status{margin:0 0 .5rem;text-align:center;font-size:.9rem}
+  .status:empty{display:none}
+</style>
+<script src="{{ root }}static/formview.js" defer></script>{% endblock %}
+{% block heading %}<span class="badge">{{ display_code(a.form_code) }}</span> {{ entry.title(a.language) }}{% endblock %}
+{% block body %}
+<p class="muted">For {{ who }}. Tap a blue box to answer it. Answers are saved as you go. <a href="{{ root }}applications/{{ a.id }}">Show as a list</a></p>
+<noscript><p class="warn">Tapping boxes needs JavaScript. Use the list instead.</p></noscript>
+{% if gone %}<p class="warn">Kela has changed this form: {{ gone }} saved answer{{ "s" if gone != 1 }} {{ "have" if gone != 1 else "has" }} no box on it any more and will not be in the PDF. See the list for what {{ "they say" if gone != 1 else "it says" }}.</p>{% endif %}
+<div id="pages" data-save="{{ root }}applications/{{ a.id }}/answers" data-unlock="{{ root }}unlock" data-csrf="{{ csrf_token }}">
+{% for p in pages %}
+<div class="page" data-w="{{ p.width }}" data-h="{{ p.height }}" data-page="{{ p.number }}" style="aspect-ratio:{{ p.width }}/{{ p.height }}">
+  <img src="{{ root }}forms/{{ entry.code }}/pages/{{ p.number }}.png?lang={{ lang }}&amp;v={{ version }}" alt="Page {{ p.number }}" {% if not loop.first %}loading="lazy"{% endif %}>
+  {% for b in p.boxes %}<button type="button" class="box{{ " check" if b.f.kind == "check" }}{{ " multi" if b.multiline }}{{ " unsure" if b.f.unsure }}" data-i="{{ b.i }}" data-field="{{ b.f.name }}" data-kind="{{ b.f.kind }}" data-group="{{ b.group }}" data-copy="{{ b.copy_of }}" data-max="{{ b.max_len }}" aria-label="{{ b.f.label or "Box" }}, page {{ p.number }}" style="left:{{ b.left }}%;top:{{ b.top }}%;width:{{ b.w }}%;height:{{ b.h }}%">{{ ("✕" if b.f.value else "") if b.f.kind == "check" else b.f.value }}</button>{% endfor %}
+</div>
+{% endfor %}
+</div>
+<section class="panel" id="panel" aria-label="Answer" hidden>
+  <div class="crop" id="crop"></div>
+  <div><textarea id="answer" rows="1" autocomplete="off"></textarea>
+    <button type="button" class="btn tick" id="tick" hidden></button></div>
+  <div class="moves"><button type="button" class="btn" id="prev">Previous</button><span class="where muted" id="where"></span><button type="button" class="btn" id="next">Next</button><button type="button" class="btn btn-primary" id="done">Done</button></div>
+</section>
+<div class="sticky-actions view-actions">
+  <p class="status muted" id="status" role="status"></p>
+  <form method="post" action="{{ root }}applications/{{ a.id }}/pdf" id="pdf"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+    <button class="btn btn-primary">Make the PDF</button></form>
+</div>
+{% endblock %}
