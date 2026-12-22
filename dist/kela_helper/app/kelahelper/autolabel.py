@@ -196,10 +196,12 @@ class Widget:
     rect: tuple[float, float, float, float]  # PDF points: x0, y0, x1, y1
     label: str
     on_value: str  # check: its "on" appearance name, e.g. "/1"; text: ""
+    max_len: int = 0  # text: the most characters the box takes; 0 for no limit
+    multiline: bool = False
 
 
 GENERIC_ON = {"/yes", "/on", "/kylla", "/true", "/x"}
-PUSHBUTTON, RADIO = 1 << 16, 1 << 15
+PUSHBUTTON, RADIO, MULTILINE = 1 << 16, 1 << 15, 1 << 12
 
 
 def _all_widgets(pdf: Path):
@@ -244,7 +246,8 @@ def form_widgets(pdf: Path) -> list[Widget]:
     for page, name, ft, ff, rect, annot in _all_widgets(pdf):
         if ft == "/Tx":
             labels = nearby_labels(rect, rows.get(page, []))
-            out.append(Widget(page, name, "text", rect, labels[0] if labels else "", ""))
+            out.append(Widget(page, name, "text", rect, labels[0] if labels else "", "",
+                              int(annot.get("/MaxLen") or 0), bool(ff & MULTILINE)))
             continue
         if ff & (PUSHBUTTON | RADIO):
             continue

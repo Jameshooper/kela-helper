@@ -77,16 +77,32 @@ def fit(fields: list[Field], widgets: list[Widget], keep=lambda f: bool(f.value)
     return out
 
 
-def fit_same_form(fields: list[Field], widgets: list[Widget]) -> tuple[dict[str, str], list[str]] | None:
-    """(values, labels of answers left out) for the PDF of a saved application, or None if it is another form.
+def place(fields: list[Field], widgets: list[Widget]) -> list[Widget | None]:
+    """Each saved answer's own box on the blank, or None where that box now asks something else.
 
-    Kela reuses names like "TX 1000" on every form, so an answer goes in only where the question printed
-    by the box is still the one it was given to."""
-    on_blank = {(w.name if w.kind == "text" else f"{w.name}|{w.on_value}", fold(w.label)) for w in widgets}
-    here = [f for f in fields if (f.name, fold(f.label)) in on_blank]
-    labelled = [f for f in fields if f.label]
-    if not here or sum(1 for f in here if f.label) < len(labelled) / 2:
+    Kela reuses names like "TX 1000" on every form, so the question printed by the box must still be the one
+    the answer was given to."""
+    boxes = defaultdict(list)
+    for w in widgets:
+        boxes[(w.name if w.kind == "text" else f"{w.name}|{w.on_value}", fold(w.label))].append(w)
+    out = []
+    for f in fields:
+        same = boxes.get((f.name, fold(f.label)))
+        out.append(same.pop(0) if same else None)
+    return out
+
+
+def is_same_form(fields: list[Field], placed: list[Widget | None]) -> bool:
+    labelled = sum(1 for f in fields if f.label)
+    return any(placed) and sum(1 for f, w in zip(fields, placed, strict=True) if w and f.label) >= labelled / 2
+
+
+def fit_same_form(fields: list[Field], widgets: list[Widget]) -> tuple[dict[str, str], list[str]] | None:
+    """(values, labels of answers left out) for the PDF of a saved application, or None if it is another form."""
+    placed = place(fields, widgets)
+    if not is_same_form(fields, placed):
         return None
+    here = [f for f, w in zip(fields, placed, strict=True) if w]
     values = fit(here, widgets)
     names = {w.name for w in widgets if w.kind == "text"}
     for f in here:  # Kela repeats some boxes on later pages as "<name>copy": they follow the first one
@@ -96,5 +112,4 @@ def fit_same_form(fields: list[Field], widgets: list[Widget]) -> tuple[dict[str,
                 values[copy] = f.value
             else:
                 values.pop(copy, None)
-    known = {id(f) for f in here}
-    return values, [f.label or f.name for f in fields if f.value and id(f) not in known]
+    return values, [f.label or f.name for f, w in zip(fields, placed, strict=True) if f.value and not w]

@@ -25,3 +25,11 @@ document.addEventListener("submit", function (e) {
     if (label) label.textContent = busy.getAttribute("data-busy");
   }
 });
+// Boxes of one question share a field in the PDF, which holds one tick: ticking one clears the others.
+document.addEventListener("change", function (e) {
+  var group = e.target.getAttribute("data-group");
+  if (!group || !e.target.checked) return;
+  e.target.form.querySelectorAll("input[data-group]").forEach(function (other) {
+    if (other !== e.target && other.getAttribute("data-group") === group && other.getAttribute("data-on") !== e.target.getAttribute("data-on")) other.checked = false;
+  });
+});

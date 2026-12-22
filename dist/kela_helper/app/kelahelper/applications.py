@@ -1,10 +1,12 @@
 """Older applications read from uploads, stored per person in a private sqlite database."""
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
 import sqlite3
+import threading
 from contextlib import closing
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -44,6 +46,14 @@ SCHEMA = "CREATE TABLE IF NOT EXISTS records (id INTEGER PRIMARY KEY AUTOINCREME
 HEAD = ("profile_id", "form_code", "form_version", "language", "form_date", "created_at")
 
 
+def _one_at_a_time(change):
+    @functools.wraps(change)
+    def locked(self, *args, **kwargs):
+        with self._changing:
+            return change(self, *args, **kwargs)
+    return locked
+
+
 class ApplicationStore:
     """Each application is one row: its id and a sealed JSON blob holding everything else."""
 
@@ -51,6 +61,7 @@ class ApplicationStore:
         self._path = Path(db_path)
         self._originals = Path(originals_dir)
         self.sealer = sealer
+        self._changing = threading.RLock()  # one change at a time: each reads the whole row and writes it back
         if not self._path.exists():
             write_private(self._path, b"")
         with closing(self._db()) as db, db:
@@ -118,6 +129,7 @@ class ApplicationStore:
     def latest_for(self, profile_id: str, form_code: str) -> Application | None:
         return next((a for a in self.list_for(profile_id) if a.form_code == form_code), None)
 
+    @_one_at_a_time
     def update(self, app_id: int, *, profile_id: str, form_code: str, form_date: str, values: list[str]) -> None:
         app = self.get(app_id)
         if app is None:
@@ -130,10 +142,24 @@ class ApplicationStore:
             app.pdf = ""  # that PDF no longer says what is saved
         self.replace(app)
 
+    @_one_at_a_time
+    def set_answers(self, app_id: int, answers: dict[int, str]) -> None:
+        """Save some answers by position; the others, and their "check this" marks, stay as they are."""
+        app = self.get(app_id)
+        if app is None:
+            raise KeyError(app_id)
+        before = self._content(app)
+        for i, value in answers.items():
+            app.fields[i].value, app.fields[i].unsure = value, False
+        if self._content(app) != before:
+            app.pdf = ""  # that PDF no longer says what is saved
+        self.replace(app)
+
     @staticmethod
     def _content(app: Application) -> tuple:
         return app.form_code, [f.value for f in app.fields]
 
+    @_one_at_a_time
     def set_status(self, app_id: int, status: str) -> None:
         if status not in STATUSES:
             raise ValueError(status)
@@ -143,6 +169,7 @@ class ApplicationStore:
         app.status = status
         self.replace(app)
 
+    @_one_at_a_time
     def set_pdf(self, app_id: int, name: str) -> None:
         app = self.get(app_id)
         if app is not None:

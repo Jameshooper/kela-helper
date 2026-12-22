@@ -7,6 +7,7 @@ import math
 import os
 import re
 import secrets
+import subprocess  # nosec B404 - only its error type is used here
 import time
 import uuid
 from dataclasses import replace
@@ -26,10 +27,11 @@ from kelahelper.applications import STATUSES, ApplicationStore, Field
 from kelahelper.auth import (MIN_PIN, attempt_succeeded, begin_attempt, check_new_pin, drop_legacy_hash, legacy_verify,
                              pin_is_set, session_secret, set_pin)
 from kelahelper.autolabel import form_widgets, guess_fields
-from kelahelper.carry import carried_over, fit, fit_same_form
+from kelahelper.carry import carried_over, fit, fit_same_form, is_same_form, place
 from kelahelper.checklist import build_checklist
 from kelahelper.download import fetch_blank
 from kelahelper.formindex import FormEntry, FormIndex, normalize_code
+from kelahelper.formview import page_png, page_sizes, view_pages
 from kelahelper.forms.sv4 import SV4_LABELS, SV4_MAPPING, SV4_URL
 from kelahelper.integration_install import STATUS as INTEGRATION_STATUS
 from kelahelper.fsutil import write_private
@@ -60,8 +62,14 @@ BAD_PDF = (PyPdfError, PSException)  # a broken or truncated PDF, as pypdf or pd
 PROFILE_LABELS = {"last_name": "Last name", "first_name": "First name", "personal_id": "Personal identity code",
                   "phone": "Phone", "email": "E-mail", "iban": "Bank account (IBAN)", "address": "Address"}
 FILLED_RE = re.compile(r"[A-Z]{1,5}\d{1,4}-[0-9a-f]{32}\.pdf")
+ANSWER_RE = re.compile(r"([vc])(\d{1,5})")
+MAX_ANSWER = 2000
 MODES = ("taxi", "own_car", "public")
 PROVIDERS = ("public", "private")
+
+
+def clean_answer(raw: str) -> str:
+    return raw.replace("\r\n", "\n").strip()[:MAX_ANSWER]
 
 
 def helsinki_today() -> date:
@@ -711,6 +719,20 @@ def create_app(
                 return a, answers
         return newest or (None, {})
 
+    @app.get("/forms/<code>/pages/<int:number>.png")
+    def form_page_picture(code: str, number: int):
+        entry = entry_for(code)
+        try:
+            png = page_png(cached_blank(entry, entry.language_for(lang_arg(request.args.get("lang")))), number)
+        except (ValueError, OSError, subprocess.SubprocessError, *BAD_PDF) as exc:
+            LOG.warning("page %s of %s could not be drawn: %s", number, entry.code, type(exc).__name__)
+            abort(502)
+        if png is None:
+            abort(404)
+        resp = send_file(png, mimetype="image/png")
+        resp.headers["Cache-Control"] = "private, max-age=86400"  # the blank form only; its address changes with it
+        return resp
+
     @app.post("/forms/<code>/fill")
     def form_fill(code: str):
         lang = lang_arg(request.form.get("lang"))
@@ -826,7 +848,7 @@ def create_app(
             if f.kind == "check":
                 out.append("on" if request.form.get(f"c{i}") == "on" else "")
             else:
-                out.append(request.form.get(f"v{i}", "").strip()[:500])
+                out.append(clean_answer(request.form.get(f"v{i}", "")))
         return out
 
     def posted_head():
@@ -925,6 +947,55 @@ def create_app(
             return "nopdf"
         store.set_pdf(app_id, name)
         return "partial" if left_out else "pdf"
+
+    @app.get("/applications/<int:app_id>/form")
+    def application_form(app_id: int):
+        """The form's own pages, with a box to tap for each answer."""
+        a = store.get(app_id)
+        if not a:
+            abort(404)
+        if not a.form_code or not a.fields:
+            return redirect(f"../{app_id}?saved=noview")
+        entry = entry_for(a.form_code)
+        lang = entry.language_for(a.language)
+        try:
+            blank = cached_blank(entry, lang)
+            placed = place(a.fields, form_widgets(blank))
+            sizes = page_sizes(blank)
+        except (ValueError, OSError, *BAD_PDF) as exc:
+            LOG.warning("form %s could not be shown: %s", entry.code, type(exc).__name__)
+            return redirect(f"../{app_id}?saved=noview")
+        if not is_same_form(a.fields, placed):
+            return redirect(f"../{app_id}?saved=noview")
+        return render_template("form_view.html", a=a, entry=entry, lang=lang, pages=view_pages(a.fields, placed, sizes),
+                               gone=sum(1 for f, w in zip(a.fields, placed, strict=True) if f.value and not w),
+                               version=int(blank.stat().st_mtime), who=dict(profiles.list()).get(a.profile_id, ""))
+
+    @app.post("/applications/<int:app_id>/answers")
+    def application_answers(app_id: int):
+        """Save the answers just given in the form view (v<n>: text, c<n>: tick)."""
+        a = store.get(app_id)
+        if not a:
+            abort(404)
+        answers: dict[int, str] = {}
+        for key, raw in request.form.items():
+            if key == "csrf":
+                continue
+            m = ANSWER_RE.fullmatch(key)
+            i = int(m.group(2)) if m else -1
+            if not m or i >= len(a.fields) or (m.group(1) == "c") != (a.fields[i].kind == "check"):
+                abort(400)
+            answers[i] = ("on" if raw == "on" else "") if m.group(1) == "c" else clean_answer(raw)
+        if not answers:
+            abort(400)
+        store.set_answers(app_id, answers)
+        return {"ok": True}
+
+    @app.post("/applications/<int:app_id>/pdf")
+    def application_pdf(app_id: int):
+        if not store.get(app_id):
+            abort(404)
+        return redirect(f"../{app_id}?saved={make_pdf(app_id)}")
 
     @app.post("/applications/<int:app_id>/status")
     def application_status(app_id: int):
