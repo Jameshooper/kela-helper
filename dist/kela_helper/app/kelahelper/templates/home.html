@@ -9,6 +9,7 @@
 <form method="post" action="integration-notice/dismiss"><input type="hidden" name="csrf" value="{{ csrf_token }}"><button type="submit" class="btn">Done</button></form></div>{% endif %}
 {% if tracked %}<p class="note">Saved. The claim deadline is listed below.</p>{% endif %}
 <section class="card">{{ person_picker(profiles, active, "") }}</section>
+{% include "_waiting.html" %}
 {% if drafts %}
 <section class="card">
   <p class="group-title">Not sent yet</p>

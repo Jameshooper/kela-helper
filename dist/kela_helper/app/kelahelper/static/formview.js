@@ -16,10 +16,12 @@
     status.textContent = text;
     status.className = "status " + (unlock || /^Not/.test(text) ? "warn" : "muted");
     if (unlock) {
-      var a = document.createElement("a");
-      a.href = pages.dataset.unlock;
-      a.textContent = "Unlock";
-      status.append(" ", a);
+      var b = document.createElement("button");
+      b.type = "button";
+      b.className = "btn";
+      b.textContent = "Unlock";
+      b.onclick = flush;
+      status.append(" ", b);
     }
   }
   function body(changes) {
@@ -46,8 +48,16 @@
       }
       pending = Object.assign(sending, pending);  // newer answers win; nothing is dropped
       if (result === "locked") {
-        close();
-        say("Not saved: Kela helper has locked. Your last answer needs typing again after you unlock.", true);
+        // the answer is still here: ask for the PIN on this page, then save it
+        return window.kelaUnlock().then(function (open) {
+          if (open) return flush();
+          say("Not saved yet: Kela helper has locked.", true);
+          return false;
+        }, function () {
+          say("Not saved yet. Trying again…");
+          timer = setTimeout(flush, 4000);
+          return false;
+        });
       } else {
         say("Not saved yet. Trying again…");
         timer = setTimeout(flush, 4000);

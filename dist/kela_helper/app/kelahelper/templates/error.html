@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block heading %}{{ title }}{% endblock %}
+{% block body %}
+<p class="warn">{{ text }}</p>
+<a class="btn btn-primary" href="{{ root or './' }}">Back to Kela helper</a>
+{% endblock %}

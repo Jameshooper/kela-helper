@@ -143,6 +143,11 @@ class ScanJobs:
             return []
         return [j for j in (self.get(p.name) for p in self.root.iterdir()) if j]
 
+    def waiting(self, profile_id: str) -> list[Job]:
+        """This person's uploads that are still being read or not yet checked, oldest first."""
+        self.cleanup()
+        return sorted((j for j in self._all() if j.profile_id == profile_id), key=lambda j: j.created)
+
     def discard_for_profile(self, profile_id: str) -> None:
         for job in self._all():
             if job.profile_id == profile_id:

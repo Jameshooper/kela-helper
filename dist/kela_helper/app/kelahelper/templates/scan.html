@@ -4,11 +4,12 @@
 {% block body %}
 <p class="muted">Upload photos or a PDF of an earlier Kela application. Everything on it is read on this Home Assistant, and you check it before anything is saved.</p>
 {% if error %}<p class="error">{{ error }}</p>{% endif %}
+{% include "_waiting.html" %}
 <section class="card">
   <p>Saving to: <strong>{{ who }}</strong></p>
   <details><summary>Change</summary>{{ person_picker(profiles, active, "scan") }}</details>
 </section>
-<form method="post" action="scan" enctype="multipart/form-data" class="card" id="upload"><input type="hidden" name="csrf" value="{{ csrf_token }}">
+<form method="post" action="scan" enctype="multipart/form-data" class="card" id="upload" data-keep data-max-mb="{{ max_upload_mb }}"><input type="hidden" name="csrf" value="{{ csrf_token }}"><input type="hidden" name="profile" value="{{ active }}">
   <label for="form">Which form is this?</label>
   <input type="text" id="form" name="form" list="form-list" value="{{ form }}" placeholder="Recognise it for me" autocomplete="off">
   <datalist id="form-list">{% for o in options %}<option value="{{ o }}">{% endfor %}</datalist>
@@ -18,7 +19,7 @@
   </div>
   <label for="file">Photos or PDF</label>
   <input type="file" id="file" name="file" multiple accept="application/pdf,image/png,image/jpeg" required>
-  <p class="muted">One photo per page, in page order. Up to 6 files.</p>
+  <p class="muted">One photo per page, in page order. Up to 6 files, {{ max_upload_mb }} MB in all.</p>
   <label class="check"><input type="checkbox" name="keep"> Also keep the original file</label>
   <p class="muted">The values you save are kept, encrypted, on this Home Assistant. The original file is kept too only if you tick the box above.</p>
   <button class="btn btn-primary" id="read-btn" data-busy="Reading your file…"><span class="spinner" hidden></span><span class="btn-label">Read it</span></button>

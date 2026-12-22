@@ -1,0 +1,9 @@
+{% if waiting %}
+<section class="card">
+  <p class="group-title">Waiting for your check</p>
+  <ul class="list">
+  {% for j in waiting %}{% set code = j.result.form_code if j.result else "" %}<li><a class="row" href="scan/job/{{ j.id }}"><span class="badge">{{ display_code(code) if code else "?" }}</span><span>{{ "Still being read" if j.status == "reading" else "Could not be read" if j.status == "failed" else "Uploaded form, not saved yet" }}</span></a></li>{% endfor %}
+  </ul>
+  <p class="muted">An upload is cleared after 24 hours, or when you upload another one.</p>
+</section>
+{% endif %}
