@@ -2,7 +2,7 @@ import json
 
 from reportlab.pdfgen import canvas
 
-from conftest import PIN, make_client, pid_of
+from conftest import PIN, make_client, pid_of, token_in
 from kelahelper.mcpserver import new_token
 
 
@@ -29,8 +29,7 @@ def fake_fetch(url, dest):
 
 
 def make_token(client):
-    import re
-    return re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)).group(0)
+    return token_in(client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True))
 
 
 def setup(tmp_path, fetch=None):
@@ -55,12 +54,11 @@ def test_no_token_issued_means_mcp_is_off(tmp_path):
 def test_token_page_shows_token_once_and_new_token_replaces_old(tmp_path):
     client, _ = make_client(tmp_path)
     html = client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)
-    import re
-    t1 = re.search(r"kh_[A-Za-z0-9_-]{20,}", html).group(0)
+    t1 = token_in(html)
     assert t1 not in client.get("mcp-token").get_data(as_text=True)
     anon = client.application.test_client()
     assert rpc(anon, t1, "ping").status_code == 200
-    t2 = re.search(r"kh_[A-Za-z0-9_-]{20,}", client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True)).group(0)
+    t2 = token_in(client.post("mcp-token", data={"pin": PIN}).get_data(as_text=True))
     assert rpc(anon, t1, "ping").status_code == 401 and rpc(anon, t2, "ping").status_code == 200
 
 
@@ -159,3 +157,12 @@ def test_old_token_without_wrap_gets_clear_error(tmp_path):
     assert isinstance(call(anon, token, "find_forms", {"query": "SV4"}), list)
     r = rpc(anon, token, "tools/call", {"name": "list_profiles", "arguments": {}}).get_json()["result"]
     assert r["isError"] and "Make a new token on the Connect page" in r["content"][0]["text"]
+
+
+def test_reading_the_token_ignores_a_lookalike_in_the_page(tmp_path):
+    """The page's random CSRF token can contain "kh_" too; the tests must not take it for the Claude token."""
+    client, _ = make_client(tmp_path)
+    with client.session_transaction() as s:
+        s["csrf"] = "AAkh_" + "b" * 38
+    token = make_token(client)
+    assert rpc(client.application.test_client(), token, "ping").status_code == 200
